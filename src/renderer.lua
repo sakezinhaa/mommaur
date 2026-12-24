@@ -124,7 +124,11 @@ function Renderer:operation(canvas,app,completed)
  local detail_y=cy+math.floor(rx*.48)+2; if detail_y>h-3 then detail_y=cy+3 end
  local entrance=job and job.started_at and Easing.ease_out(clamp((u.monotonic()-job.started_at)/.45,0,1)) or 1
  self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,active=job and job.progress_active==true,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
- local hint=app.sudo_prompt and "Sudo password: [hidden] · Enter confirms · Esc cancels" or (job and (job.sudo_approved and "C cancels · pacman transaction progress" or (job.action=="prepare" and "C cancels · real transferred bytes" or "C cancels · operation progress")) or "Operation finished · Mommy is here")
+ local hint
+ if app.sudo_prompt then hint="Sudo password: [hidden] · Enter confirms · Esc cancels"
+ elseif job then hint=job.sudo_approved and "C cancels · pacman transaction progress" or (job.action=="prepare" and "C cancels · real transferred bytes" or "C cancels · operation progress")
+ elseif completed and completed.state=="COMPLETE" then hint="Operation complete · press any key to return"
+ else hint="Operation failed · press any key to return" end
  canvas:text(2,h-2,safe(hint),T:fg(T.colors.mist),nil,w-4)
 end
 function Renderer:events(canvas,app)
@@ -137,7 +141,6 @@ end
 function Renderer:draw(app)
  local h,w=app.terminal:size(); w=tonumber(w) or 80; h=tonumber(h) or 24; self:resize(w,h)
  local now=u.monotonic(); local dt=now-(self.last or now); self.last=now; self:update(dt,app)
- if app.completed_operation and app.completed_operation.until_at<=now then app.completed_operation=nil end
  self.atmosphere:draw(self.canvas)
  if app.activejob or app.sudo_prompt or app.completed_operation then self:operation(self.canvas,app,app.completed_operation) else self:normal(self.canvas,app) end
  self:events(self.canvas,app); io.write(self.canvas:render()); io.flush()

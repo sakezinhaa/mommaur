@@ -36,12 +36,24 @@ installer.dependencies=function() return {} end; local built
 app.start_build=function(_,name) built=name end
 app:begin_install({name="demo"}); assert(built=="demo","packages without dependencies must go directly to build")
 installer.dependencies,app.start_build=old_dependencies,old_start_build
-app.sudo_prompt=nil; app.install_phase=nil; app.completed_operation=nil
+app.sudo_prompt=nil; app.install_phase=nil; app.completed_operation=nil; app.confirm=nil; app.install_queue=nil; app.activejob=nil
+app.confirm={action="prepare",name="demo"}; app.completed_operation={state="COMPLETE",name="demo"}; assert(app:action("y")); assert(app.confirm and not app.completed_operation,"the dismissal key must only close the completion view"); app.confirm=nil
 local raw_remove=assert(installer.command("remove","demo",nil,true)); assert(not raw_remove:find("sudo",1,true),"privileged job commands must be raw pacman commands")
 assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
 local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
 assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
 local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); assert(app.activejob.progress_bytes==42891 and app.activejob.progress_total==100000,"renderer must receive real byte counts"); os.remove(archive); os.remove(total); app.activejob=nil
+local replies={
+ {running=true,stdout="loading packages...\n(1/2) installing one...\n",stderr=""},
+ {running=true,stdout="loading packages...\n(1/2) installing one...\n(2/2) installing two...\n",stderr=""},
+ {running=true,stdout="loading packages...\n(1/2) installing one...\n(2/2) installing two...\n:: Running post-transaction hooks...\n",stderr=""},
+}
+local real_poll=app.jobs.poll; app.jobs.poll=function() return table.remove(replies,1) end
+app.activejob={id=1,action="install",name="demo"}
+app:poll(); assert(app.activejob.progress_current==0 and app.activejob.progress_total==2,"the first running package must not be counted complete")
+app:poll(); assert(app.activejob.progress_current==1 and app.activejob.progress_total==2,"the second pacman event must advance the visible percentage")
+app:poll(); assert(app.activejob.progress_current==2 and not app.activejob.progress_active,"post-transaction hooks must complete the real transaction")
+app.jobs.poll=real_poll; app.activejob=nil
 local build=assert(installer.command("build","safe-name",nil,true)); assert(build:find("makepkg",1,true) and build:find("--nodeps",1,true) and not build:find("sudo",1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
 local package=assert(installer.command("install-package","safe-name",nil,true)); assert(package:find("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U",1,true) and not package:find("sudo -n",1,true) and not package:find("sudo makepkg",1,true)); assert(os.execute("sh -n -c "..require("util").quote(package)))
 local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))

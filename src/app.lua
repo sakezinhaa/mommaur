@@ -25,7 +25,7 @@ end
 function App:search(q,kind)
  self.notice=tr(C.language,"search"); self.searchjob=nil
  if q=="" then
-  if self.tab==1 then self:loadtab() else self.rows={}; self.notice=tr(C.language,"empty") end
+  if self.tab==1 or self.tab==3 or self.tab==4 then self:loadtab() else self.rows={}; self.notice=tr(C.language,"empty") end
   return
  end
  local term=q:gsub("([^%w%-_%.~])",function(c)return string.format("%%%02X",c:byte())end)
@@ -47,7 +47,14 @@ function App:poll()
     elseif kind=="home_aur" then
      local rows,parse_err=aur.parse_index(r.stdout)
      if not rows then self.notice=tr(C.language,"error").." "..tostring(parse_err):sub(1,180)
-     else self.rows=rows; self.aur_index=rows; self.aur_index_at=u.monotonic(); self.notice="AUR packages: "..#rows; self.scroll=0 end
+     else
+      self.aur_index=rows; self.aur_index_at=u.monotonic(); self.scroll=0
+      if view.filter then
+       self.rows=aur.filter(rows,view.filter); self.notice=view.filter.." packages: "..#self.rows
+      else
+       self.rows=rows; self.notice="AUR packages: "..#rows
+      end
+     end
     elseif kind=="installed" then for line in (r.stdout.."\n"):gmatch("(.-)\n") do local name,ver=line:match("^(%S+)%s+(%S+)"); if name then self.rows[#self.rows+1]={Name=name,Version=ver,Description="Installed package"} end end; self.notice="Installed packages: "..#self.rows
     else for line in (r.stdout.."\n"):gmatch("(.-)\n") do if line~="" then self.rows[#self.rows+1]={Name=line,Description=(kind=="home" and "System status" or "Pacman cache")} end end; self.notice=#self.rows>0 and tr(C.language,"found") or tr(C.language,"empty") end
     self.idx=1
@@ -92,7 +99,7 @@ function App:poll()
     else self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180); if not C.reduce_motion then self.particles:burst(.5,.45,14,ok and "success" or "error") end; self.review=nil
      local completed_total=tonumber(completed.progress_total)
      if ok and (not completed_total or completed_total<=0) then completed_total=1 end
-     self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=completed.name,until_at=u.monotonic()+1.1,
+     self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=completed.name,
       known=ok or (completed_total~=nil and completed_total>0),
       current=ok and completed_total or (completed.progress_current or completed.progress_bytes),total=completed_total}
      if completed.action=="prepare" then self.install_queue=nil end
@@ -111,18 +118,26 @@ function App:loadtab()
  if self.viewjob then self.jobs:cancel(self.viewjob.id); self.orphans[#self.orphans+1]=self.viewjob.id; self.viewjob=nil end
  if self.searchjob then self.jobs:cancel(self.searchjob); self.orphans[#self.orphans+1]=self.searchjob; self.searchjob=nil end
  self.rows={}
- if name=="Home" then
+ if name=="Home" or name=="Anime" or name=="Streaming" then
+  local filter=(name=="Anime" or name=="Streaming") and name or nil
+  self.idx=1
   if self.aur_index and u.monotonic()-(self.aur_index_at or 0)<300 then
-   self.rows=self.aur_index; self.notice="AUR packages: "..#self.rows; self.scroll=0
+   self.rows=filter and aur.filter(self.aur_index,filter) or self.aur_index
+   self.notice=(filter and (filter.." packages: ") or "AUR packages: ")..#self.rows; self.scroll=0
   else
    local cmd,cmd_err=aur.index_command(C.aur_packages)
    if not cmd then self.notice=tr(C.language,"error").." "..tostring(cmd_err)
-   else local id,e=self.jobs:start(cmd,{label="AUR package index",max_output=aur.index_max_output}); self.viewjob=id and {id=id,kind="home_aur",tab=self.tab} or nil; self.notice=id and "Mommy is loading all AUR packages…" or tostring(e) end
+   else
+    local id,e=self.jobs:start(cmd,{label="AUR package index",max_output=aur.index_max_output})
+    self.viewjob=id and {id=id,kind="home_aur",tab=self.tab,filter=filter} or nil
+    local loading=filter and ("Mommy is loading "..name.." packages…") or "Mommy is loading all AUR packages…"
+    self.notice=id and loading or tostring(e)
+   end
   end
  elseif name=="Installed" then local id,e=self.jobs:start("pacman -Q",{label="installed packages"}); self.viewjob=id and {id=id,kind="installed"} or nil; self.notice=id and "Loading installed packages…" or tostring(e)
  elseif name=="History" then self.rows={}; for _,line in ipairs(history.list()) do if line~="" then local d,a,n,r,detail=line:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t?(.*)$"); self.rows[#self.rows+1]={Name=n or line,Version=r or "",Description=(d or "").." · "..(a or "").." · "..(detail or "")} end end; self.notice="Operation history"
  elseif name=="Cache" then local id,e=self.jobs:start("du -sh /var/cache/pacman/pkg 2>/dev/null || true; printf 'Cached package files: '; find /var/cache/pacman/pkg -maxdepth 1 -type f -name '*.pkg.tar.*' 2>/dev/null | wc -l",{label="pacman cache"}); self.viewjob=id and {id=id,kind="cache"} or nil; self.notice=id and "Inspecting pacman cache…" or tostring(e)
- elseif name=="AUR" or name=="Anime" or name=="Streaming" then self.notice=tr(C.language,"search_hint") else self.notice=tr(C.language,"idle") end
+ elseif name=="AUR" then self.notice=tr(C.language,"search_hint") else self.notice=tr(C.language,"idle") end
  self.idx=math.max(1,math.min(self.idx,math.max(1,#self.rows)))
 end
 function App:render()
@@ -133,7 +148,7 @@ function App:phase_error(completed,result)
  local action=completed.action; if not action or action=="build" or action=="install-deps" or action=="install-package" then action="install" end
  local _,msg=installer.finish(action,completed.name,result); self.install_phase=nil
  self.notice=tr(C.language,"error").." "..tostring(msg):sub(1,180)
- self.completed_operation={state="FAILED",name=completed.name,until_at=u.monotonic()+1.1,known=false,current=0,total=0}
+ self.completed_operation={state="FAILED",name=completed.name,known=false,current=0,total=0}
 end
 function App:start_build(name)
  local cmd,err=installer.command("build",name,nil,true)
@@ -181,6 +196,9 @@ function App:action(key,meta)
   else key=meta.key=="SPACE" and " " or meta.key end
  end
  if key=="QUIT" then return false end
+ -- A finished operation stays visible until the user explicitly returns.
+ -- Consume that key so it cannot accidentally trigger another operation.
+ if self.completed_operation then self.completed_operation=nil; return true end
  if self.sudo_prompt then
   if key=="ESC" then self.sudo_prompt=nil; self.install_phase=nil; self.review=nil; self.install_queue=nil; self.notice=tr(C.language,"cancelled")
   elseif key=="ENTER" then self:start_sudo_prompt(self.sudo_prompt.password)
