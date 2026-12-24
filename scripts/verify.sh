@@ -28,5 +28,5 @@ if "$LUA" -e 'assert(_VERSION == "Lua 5.4" or _VERSION == "Lua 5.5")' >/dev/null
   trap - EXIT HUP INT TERM
   echo '[test] local install/uninstall integration passed'
 fi
-if command -v python3 >/dev/null 2>&1; then python3 "$ROOT/tests/tty_integration.py"; python3 "$ROOT/tests/bootstrap_install.py"; python3 "$ROOT/tests/updater_uninstall.py"; fi
+if command -v python3 >/dev/null 2>&1; then python3 "$ROOT/tests/tty_integration.py"; python3 "$ROOT/tests/install_flow.py"; python3 "$ROOT/tests/bootstrap_install.py"; python3 "$ROOT/tests/updater_uninstall.py"; fi
 if command -v actionlint >/dev/null 2>&1; then actionlint "$ROOT"/.github/workflows/*.yml; else echo '[skip] actionlint not installed'; fi

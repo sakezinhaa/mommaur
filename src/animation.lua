@@ -63,7 +63,13 @@ end
 function M:cancel(id) local e=self.effects[id]; self.effects[id]=nil; return e~=nil end
 function M:ease(t) t=math.max(0,math.min(1,t)); return t*t*(3-2*t) end
 function M:interpolate(a,b,t) return a+(b-a)*self:ease(t) end
-function M:rgb(phase) local h=(self.time*.12+(phase or 0))%1*6; local x=1-math.abs(h%2-1); local r,g,b=0,0,0; if h<1 then r,g=x,0 elseif h<2 then r,g=1,x elseif h<3 then g,b=1,x elseif h<4 then g,b=x,1 elseif h<5 then r,b=x,1 else r,b=1,x end; return math.floor(r*255),math.floor(g*255),math.floor(b*255) end
+function M:rgb(phase)
+ -- Compatibility colors stay inside the Lavender art direction; never cycle RGB.
+ local t=((phase or 0)%1+1)%1; local a,b,f
+ if t<.5 then a={128,100,162}; b={231,183,216}; f=t*2 else a={231,183,216}; b={243,217,234}; f=(t-.5)*2 end
+ local out={}; for i=1,3 do out[i]=math.floor(a[i]+(b[i]-a[i])*f+.5) end
+ return out[1],out[2],out[3]
+end
 function M:fg(phase)
  local r,g,b=self:rgb(phase)
  if require("config").truecolor then return string.format("\27[38;2;%d;%d;%dm",r,g,b) end

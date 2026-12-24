@@ -306,14 +306,24 @@ esac
 
         ultra = run_tty(base / "tty-ultra")
         assert b"\x1b[38;2;" in ultra and b"MOMMAUR" in ultra
+        # The bootstrap uses the same restrained Lavender Dream palette as the TUI.
+        assert b"\x1b[38;2;185;154;217m" in ultra  # Soft Lilac
+        assert b"\x1b[38;2;231;183;216m" in ultra  # Pastel Pink
+        assert b"\x1b[48;2;23;18;31m" in ultra     # Midnight Violet background
         assert b"\x1b[H\x1b[2J" in ultra, "ULTRA must include the animated intro"
         assert "MOMMAUR · MOMMY AUR BOOTSTRAP".encode() in ultra
+        assert b"lavender atmosphere" in ultra
+        plain_ultra = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", ultra).decode("utf-8", "replace")
+        first_frames = [line for line in plain_ultra.replace("\r", "\n").splitlines() if line.strip()]
+        assert len(first_frames) >= 5 and len({len(line) for line in first_frames[:5]}) == 1, "logo borders must stay aligned"
         assert "━".encode() in ultra or "─".encode() in ultra, "ULTRA download must include an animated progress bar"
         assert "✦".encode() in ultra and b"INSTALLED" in ultra, "ULTRA must include particles and the final celebration"
         assert re.search(rb"\d{3}\.\d{3}%", ultra), "download indicator must use measured three-decimal progress"
         accessible = run_tty(base / "tty-accessible", style="ACCESSIBLE", no_color=True)
         assert b"Download bytes:" in accessible and b"\x1b[38;2;" not in accessible
         assert b"\x1b" not in accessible, "accessible bootstrap must be static text without ANSI animation or color"
+        accessible_color = run_tty(base / "tty-accessible-color", style="ACCESSIBLE")
+        assert b"Download bytes:" in accessible_color and b"\x1b" not in accessible_color, "ACCESSIBLE must disable color even on a truecolor TTY"
         no_color_ultra = run_tty(base / "tty-no-color-ultra", style="ULTRA", no_color=True)
         assert b"Download bytes:" in no_color_ultra and b"\x1b" not in no_color_ultra, "NO_COLOR must disable ANSI animation even in ULTRA"
 

@@ -13,47 +13,93 @@ case "$STYLE" in ULTRA|BALANCED|ACCESSIBLE) ;; *) STYLE=ULTRA;; esac
 if [ "${MOMMAUR_ACCESSIBLE:-0}" = 1 ] || [ "${MOMMAUR_REDUCE_MOTION:-0}" = 1 ]; then STYLE=ACCESSIBLE; fi
 case "${COLORTERM:-}" in truecolor|24bit) TRUECOLOR=1;; esac
 case "${TERM:-}" in *direct*|*kitty*|*wezterm*|*ghostty*) TRUECOLOR=1;; esac
+# Accessible mode must disable color as well as motion, even on a truecolor TTY.
+if [ "$STYLE" = ACCESSIBLE ]; then COLOR=0; fi
 if [ "$COLOR" -eq 1 ] && [ "$TRUECOLOR" -eq 1 ] && [ "$STYLE" = ULTRA ]; then COLOR_MODE=rgb
 elif [ "$COLOR" -eq 1 ]; then COLOR_MODE=ansi
 else COLOR_MODE=none; fi
 ANIM=0
 if [ "$TTY" -eq 1 ] && [ "$STYLE" != ACCESSIBLE ] && [ "$COLOR_MODE" != none ]; then ANIM=1; fi
+ERASE=; [ "$COLOR_MODE" = none ] || ERASE='\033[K'
 if [ "$COLOR_MODE" = rgb ]; then
-  PINK='\033[38;2;255;80;190m'; LILAC='\033[38;2;181;120;255m'; CYAN='\033[38;2;70;220;255m'; GOLD='\033[38;2;255;210;100m'; GREEN='\033[38;2;90;245;170m'; RED='\033[38;2;255;90;110m'; DIM='\033[38;2;140;145;165m'; RESET='\033[0m'; BOLD='\033[1m'
+  VIOLET='\033[38;2;36;24;47m'; PLUM='\033[38;2;51;33;63m'; MUTED='\033[38;2;84;58;106m'; LAVENDER='\033[38;2;128;100;162m'; LILAC='\033[38;2;185;154;217m'; LIGHT='\033[38;2;216;196;236m'; PINK='\033[38;2;231;183;216m'; BLUSH='\033[38;2;243;217;234m'; MIST='\033[38;2;190;179;201m'; RED='\033[38;2;231;183;216m'; DIM='\033[38;2;190;179;201m'; BG0='\033[48;2;23;18;31m'; BG1='\033[48;2;36;24;47m'; BG2='\033[48;2;51;33;63m'; RESET='\033[0m'; BOLD='\033[1m'
+  G1=$LAVENDER; G2=$LILAC; G3=$LIGHT; G4=$PINK; G5=$BLUSH
 elif [ "$COLOR_MODE" = ansi ]; then
-  PINK='\033[95;1m'; LILAC='\033[35;1m'; CYAN='\033[96;1m'; GOLD='\033[93;1m'; GREEN='\033[92;1m'; RED='\033[91;1m'; DIM='\033[90m'; RESET='\033[0m'; BOLD='\033[1m'
-else PINK= LILAC= CYAN= GOLD= GREEN= RED= DIM= RESET= BOLD=; fi
+  VIOLET='\033[40m'; PLUM='\033[40m'; MUTED='\033[35m'; LAVENDER='\033[35;1m'; LILAC='\033[95;1m'; LIGHT='\033[97;1m'; PINK='\033[95m'; BLUSH='\033[97;1m'; MIST='\033[90m'; RED='\033[91;1m'; DIM='\033[90m'; BG0='\033[40m'; BG1='\033[40m'; BG2='\033[40m'; RESET='\033[0m'; BOLD='\033[1m'
+  G1=$LAVENDER; G2=$LILAC; G3=$LIGHT; G4=$PINK; G5=$BLUSH
+else
+  VIOLET= PLUM= MUTED= LAVENDER= LILAC= LIGHT= PINK= BLUSH= MIST= RED= DIM= BG0= BG1= BG2= RESET= BOLD= G1= G2= G3= G4= G5=
+fi
+CYAN=$LILAC; GOLD=$BLUSH; GREEN=$LIGHT
 esc() { printf '%b' "$1"; }
+gradient_color() {
+  # Restrained lavender lighting; never cycle through unrelated hues.
+  case "${1:-0}" in
+    0) esc "$G1";;
+    1) esc "$G2";;
+    2) esc "$G3";;
+    3) esc "$G4";;
+    *) esc "$G5";;
+  esac
+}
 logo() {
   [ "$TTY" -eq 1 ] || return 0
-  printf '\n'; esc "$PINK$BOLD"; printf '  ╭────────────────────────────────────────────────────────────╮\n'; printf '  │'; esc "$RESET$LILAC$BOLD"; printf '  |\\/|  |  |  |\\/|  |\\/|   /\\   |  |  |\\/|  '; esc "$PINK"; printf '♛\033[K'; esc "$PINK$BOLD"; printf '│\n'; printf '  │'; esc "$RESET$LILAC$BOLD"; printf '  |  |  |__|  |  |  |  |  /__\\  |__|  |  \\|  '; esc "$PINK$BOLD"; printf '│\n'; printf '  │'; esc "$RESET$LILAC$BOLD"; printf '             MOMMAUR · MOMMY AUR BOOTSTRAP             '; esc "$PINK$BOLD"; printf '│\n'; printf '  ╰────────────────────────────────────────────────────────────╯\n'; esc "$RESET$CYAN"; printf '    Fufu~ a Mommy vai preparar tudo para você...\n'; esc "$RESET$DIM"; printf '    Secure release installer · HTTPS · SHA-256 verified\n\n'; esc "$RESET"
+  printf '\n'
+  esc "$BG0"
+  printf '  ╭──────────────────────────────────────────────────────────────╮\n'
+  printf '  │'
+  gradient_color 1
+  printf '  |\\_/|   |\\_/|   |\\_/|     |\\_/|   |\\_/|   |\\_/|  '
+  esc "$G4$BOLD"
+  printf '✦          '
+  esc "$BG0$G2"
+  printf '│\n  │'
+  gradient_color 0
+  printf '  |  |    |  |    |  |     |  |    |  |    |  |               '
+  esc "$G4$BOLD"
+  printf '│'
+  esc "$BG0$G2"
+  printf '\n  │'
+  gradient_color 2
+  printf '             MOMMAUR · MOMMY AUR BOOTSTRAP                    '
+  esc "$G4$BOLD"
+  printf '│\n  ╰──────────────────────────────────────────────────────────────╯\n'
+  esc "$RESET"
+  gradient_color 3
+  printf '    Fufu~ a Mommy vai preparar tudo para você...\n'
+  esc "$DIM"
+  printf '    Secure release installer · HTTPS · SHA-256 verified\n\n'
+  esc "$RESET"
 }
 banner() {
   [ "$TTY" -eq 1 ] || return 0
   if [ "$ANIM" -eq 0 ]; then
-    printf '\n'; printf '%s\n' '  /\_/\    ♛' ' ( o.o )   MOMMAUR' '  > ^ <    MOMMY AUR BOOTSTRAP'; printf '    Fufu~ a Mommy está preparando tudo para você...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'; return
+    printf '\n'
+    printf '%s\n' '  /\_/\    ✦' ' ( o.o )   MOMMAUR' '  > ^ <    MOMMY AUR BOOTSTRAP'
+    printf '    Fufu~ a Mommy está preparando tudo para você...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'
+    return
   fi
-  FRAME=0; FRAME_MAX=6; BASE_PINK=$PINK; BASE_LILAC=$LILAC; BASE_CYAN=$CYAN
-  [ "$STYLE" = BALANCED ] && FRAME_MAX=3
+  FRAME=0
+  FRAME_MAX=8
+  [ "$STYLE" = BALANCED ] && FRAME_MAX=4
   while [ "$FRAME" -lt "$FRAME_MAX" ]; do
+    printf '\033[H\033[2J'
+    logo
+    # A quiet constellation, kept outside the wordmark and the text.
     case $((FRAME % 4)) in
-      0) C1=$BASE_PINK; C2=$BASE_LILAC; C3=$BASE_CYAN;;
-      1) C1=$BASE_LILAC; C2=$BASE_CYAN; C3=$GOLD;;
-      2) C1=$BASE_CYAN; C2=$GOLD; C3=$BASE_PINK;;
-      *) C1=$GOLD; C2=$BASE_PINK; C3=$BASE_LILAC;;
+      0) SPECKS='·    ✧       ˚        ✦';;
+      1) SPECKS='  ✧    ·        ✦       ˚';;
+      2) SPECKS='    ˚       ✦       ·    ✧';;
+      *) SPECKS='✦       ˚       ✧       ·';;
     esac
-    PINK=$C1; LILAC=$C2; CYAN=$C3
-    case $((FRAME % 4)) in
-      0) SPECKS='·  ✧  ˚  ✦';;
-      1) SPECKS='✦  ·  ✧  ˚';;
-      2) SPECKS='˚  ✦  ·  ✧';;
-      *) SPECKS='✧  ˚  ✦  ·';;
-    esac
-    printf '\033[H\033[2J'; logo; esc "$C3"; printf '    %s\n' "$SPECKS"; esc "$RESET"
-    if [ "$STYLE" = BALANCED ]; then sleep 0.1; else sleep 0.055; fi
+    gradient_color 3
+    printf '    %s\n' "$SPECKS"
+    esc "$DIM"
+    printf '    lavender atmosphere · secure by design\n'
+    esc "$RESET"
+    if [ "$STYLE" = BALANCED ]; then sleep 0.1; else sleep 0.065; fi
     FRAME=$((FRAME + 1))
   done
-  PINK=$BASE_PINK; LILAC=$BASE_LILAC; CYAN=$BASE_CYAN
 }
 STEP=0
 mommy_step_message() {

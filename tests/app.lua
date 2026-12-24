@@ -19,8 +19,11 @@ local installer=require("installer")
 assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
 local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
 assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
-local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); os.remove(archive); os.remove(total); app.activejob=nil
+local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); assert(app.activejob.progress_bytes==42891 and app.activejob.progress_total==100000,"renderer must receive real byte counts"); os.remove(archive); os.remove(total); app.activejob=nil
 local build=assert(installer.command("install","safe-name")); assert(build:find("makepkg",1,true) and build:find("sudo -n pacman -U",1,true) and build:find('id -u',1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
 local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))
 assert(not installer.command("remove-many","one;rm"))
+assert(build:find("PACMAN_AUTH=(sudo -n)",1,true),"makepkg must use noninteractive sudo without invalidating credentials")
+assert(installer.review_max_output>262144,"PKGBUILD review output must fit the allowed maximum")
+local finished,message=installer.finish("prepare","safe-name",nil); assert(finished==false and message=="operation failed","missing job results must fail cleanly")
 print("Application and installer flow tests passed")

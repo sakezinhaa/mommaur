@@ -84,6 +84,17 @@ def measure_rate(target):
         elapsed = time.monotonic() - started
         frames = data.count(b"\x1b[H\x1b[2J")
         os.write(master, b"\x11")
+        # Keep draining the pty while the process exits. A real terminal emulator
+        # does this continuously; stopping reads can fill the kernel buffer and
+        # artificially block the application's final frames and terminal restore.
+        quit_deadline = time.monotonic() + 5
+        while proc.poll() is None and time.monotonic() < quit_deadline:
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    data.extend(os.read(master, 262144))
+                except OSError:
+                    break
         proc.wait(timeout=3)
         measured = frames / elapsed
         print(f"TTY redraw target={target} fps, measured={measured:.1f} fps ({frames} frames/{elapsed:.2f}s)")

@@ -1,8 +1,14 @@
 -- POSIX process-group supervisor using one private, user-owned 0700 directory.
 local u=require("util"); local M={}; M.__index=M
-local function read_log(path)
- local f=io.open(path,"r"); if not f then return "" end
- local size=f:seek("end") or 0; local truncated=size>262144; f:seek("set",math.max(0,size-262144)); local data=f:read("*a") or ""; f:close()
+local DEFAULT_MAX_OUTPUT=262144; local MAX_OUTPUT_LIMIT=16*1024*1024; local RUNNING_LOG_LIMIT=4096
+local function output_limit(value)
+ local n=tonumber(value); if not n then return DEFAULT_MAX_OUTPUT end; n=math.floor(n)
+ if n<1 then return DEFAULT_MAX_OUTPUT end
+ return math.min(n,MAX_OUTPUT_LIMIT)
+end
+local function read_log(path,limit)
+ limit=output_limit(limit); local f=io.open(path,"r"); if not f then return "" end
+ local size=f:seek("end") or 0; local truncated=size>limit; f:seek("set",math.max(0,size-limit)); local data=f:read("*a") or ""; f:close()
  return (truncated and "[earlier output trimmed]\n" or "")..data
 end
 local function numeric_uid(value)
@@ -105,7 +111,7 @@ function M:start(command,opts)
    return nil,"unsafe worker output: "..tostring(inspect_err)
   end
  end
- local job={id=id,pid=pid,pgid=pid,base=base,out=out,err=errpath,status=status,cancel_file=cancel,label=opts.label or "operation",started=os.time(),cleaned=false}
+ local job={id=id,pid=pid,pgid=pid,base=base,out=out,err=errpath,status=status,cancel_file=cancel,label=opts.label or "operation",started=os.time(),cleaned=false,max_output=output_limit(opts.max_output)}
  self.jobs[id]=job; self.by_pid[pid]=id; return id,pid
 end
 local function pid_alive(pid) local ok=os.execute("kill -0 "..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
@@ -127,17 +133,17 @@ function M:poll(id)
  if s then
   local text=u.trim(s); local code=text:match("^(%d+)$") and tonumber(text)
   if not code or code<0 or code>255 then return unsafe_poll(j,"job status is not a valid numeric exit code") end
-  return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out),stderr=read_log(j.err),label=j.label}
+  return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output),label=j.label}
  end
  if pid_alive(j.pid) and not process_owned(j.pid,self.uid) then return unsafe_poll(j,"worker process is owned by another UID") end
  if j.cancel_at and group_alive(j.pgid) and u.monotonic()-j.cancel_at>=(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
  if not pid_alive(j.pid) and group_alive(j.pgid) then
   j.orphaned_at=j.orphaned_at or j.cancel_at or u.monotonic(); os.execute("kill -TERM -"..j.pgid.." 2>/dev/null")
   if u.monotonic()-j.orphaned_at>(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
-  return {running=true,id=id,pid=j.pid,label=j.label,cancelling=true,stdout=u.read(j.out) or "",stderr=u.read(j.err) or ""}
+  return {running=true,id=id,pid=j.pid,label=j.label,cancelling=true,stdout=read_log(j.out,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT)),stderr=read_log(j.err,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT))}
  end
- if not pid_alive(j.pid) then return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out),stderr=read_log(j.err).."\nworker exited without status",label=j.label,unexpected=true} end
- return {running=true,id=id,pid=j.pid,label=j.label,stdout=read_log(j.out),stderr=read_log(j.err)}
+ if not pid_alive(j.pid) then return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output).."\nworker exited without status",label=j.label,unexpected=true} end
+ return {running=true,id=id,pid=j.pid,label=j.label,stdout=read_log(j.out,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT)),stderr=read_log(j.err,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT))}
 end
 function M:cleanup(id)
  local j=self.jobs[id]; if not j then return false end
