@@ -41,6 +41,7 @@ app.confirm={action="prepare",name="demo"}; app.completed_operation={state="COMP
 local raw_remove=assert(installer.command("remove","demo",nil,true)); assert(not raw_remove:find("sudo",1,true),"privileged job commands must be raw pacman commands")
 assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
 local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
+assert(download:find("git clone --depth 1 --progress",1,true),"the git fallback must emit real object progress")
 assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
 local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); assert(app.activejob.progress_bytes==42891 and app.activejob.progress_total==100000,"renderer must receive real byte counts"); os.remove(archive); os.remove(total); app.activejob=nil
 local replies={
@@ -54,6 +55,15 @@ app:poll(); assert(app.activejob.progress_current==0 and app.activejob.progress_
 app:poll(); assert(app.activejob.progress_current==1 and app.activejob.progress_total==2,"the second pacman event must advance the visible percentage")
 app:poll(); assert(app.activejob.progress_current==2 and not app.activejob.progress_active,"post-transaction hooks must complete the real transaction")
 app.jobs.poll=real_poll; app.activejob=nil
+local git_results={
+ {running=true,stdout="",stderr="Receiving objects:  20% (1/5)\r"},
+ {running=true,stdout="",stderr="Receiving objects:  20% (1/5)\rReceiving objects:  60% (3/5)\r"},
+}
+local git_poll=app.jobs.poll; app.jobs.poll=function() return table.remove(git_results,1) end
+app.activejob={id=3,action="prepare",name="demo",total_path="/nonexistent",archive_path="/nonexistent"}
+app:poll(); assert(app.activejob.progress_kind=="git_objects" and app.activejob.progress_current==1 and app.activejob.progress_total==5,"Git fallback must expose real object progress")
+app:poll(); assert(app.activejob.progress_current==3 and app.activejob.progress_total==5 and app.activejob.git_progress,"Git progress must not be overwritten by the empty snapshot stat")
+app.jobs.poll=git_poll; app.activejob=nil
 local prepare_poll,prepare_cleanup=app.jobs.poll,app.jobs.cleanup
 app.jobs.poll=function() return {running=false,code=0,stdout="pkgname=demo",stderr=""} end; app.jobs.cleanup=function() return true end
 app.activejob={id=2,action="prepare",name="demo",progress_total=100,progress_current=100}; app:poll()

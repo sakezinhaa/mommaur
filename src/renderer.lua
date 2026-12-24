@@ -132,6 +132,7 @@ function Renderer:operation(canvas,app,completed)
  local detail
  if not job and state=="COMPLETE" then detail="Operation complete"
  elseif not job then detail="Operation failed"
+ elseif known and job.progress_kind=="git_objects" then detail=string.format("Git objects · %d / %d",current,total)
  elseif known and job.progress_kind=="packages" then detail=not job.progress_active and "Pacman transaction complete" or (job.progress_stage or "Pacman transaction · real measurements")
  elseif known then detail=string.format("%d / %d bytes",current,total)
  elseif job.action=="prepare" then detail="Content-Length unavailable · indeterminate"
@@ -141,7 +142,11 @@ function Renderer:operation(canvas,app,completed)
  self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,value=self.operation_progress and self.operation_progress.value or nil,active=job and job.progress_active==true,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
  local hint
  if app.sudo_prompt then hint="Sudo password: [hidden] · Enter confirms · Esc cancels"
- elseif job then hint=job.sudo_approved and "C cancels · pacman transaction progress" or (job.action=="prepare" and "C cancels · real transferred bytes" or "C cancels · operation progress")
+ elseif job then
+  if job.sudo_approved then hint="C cancels · pacman transaction progress"
+  elseif job.progress_kind=="git_objects" then hint="C cancels · real Git object progress"
+  elseif job.action=="prepare" then hint="C cancels · real transferred bytes"
+  else hint="C cancels · operation progress" end
  elseif completed and completed.state=="COMPLETE" then hint="Operation complete · press any key to return"
  else hint="Operation failed · press any key to return" end
  canvas:text(2,h-2,safe(hint),T:fg(T.colors.mist),nil,w-4)

@@ -21,4 +21,21 @@ function M.pacman(output)
  local current=finished and total or math.max(0,(current_package or 1)-1)
  return {started=true,current=current,total=total,current_package=current_package,stage=stage,finished=finished,active=not finished,kind="packages"}
 end
+-- Git's sideband progress is a real measurement of received objects.  It is
+-- used when the AUR snapshot endpoint returns an empty body and clone is the
+-- fallback; no byte total is invented in that case.
+function M.git(output)
+ if type(output)~="string" or not output:find("%S") then return nil end
+ local normalized=(output:gsub("\r","\n")); local total,done
+ for line in (normalized.."\n"):gmatch("(.-)\n") do
+  local n,m=line:match("Receiving objects:%s+%d+%%%s+%((%d+)/(%d+)%)")
+  if n and m then
+   n=tonumber(n); m=tonumber(m)
+   if n and m and m>0 and n>=0 then done=n; total=m end
+  end
+ end
+ if not total then return nil end
+ done=math.min(done,total)
+ return {started=true,current=done,total=total,active=done<total,finished=done>=total,kind="git_objects"}
+end
 return M

@@ -16,6 +16,13 @@ local function update_pacman_progress(job,result)
   job.progress_package=parsed.current_package
  end
 end
+local function update_git_progress(job,result)
+ if not job or not result or job.action~="prepare" then return end
+ local parsed=progress.git((result.stdout or "").."\n"..(result.stderr or ""))
+ if not parsed then return end
+ job.git_progress=true; job.progress_total=parsed.total; job.progress_current=parsed.current
+ job.progress_kind="git_objects"; job.progress_active=parsed.active
+end
 function App.new() return setmetatable({tab=1,rows={},idx=1,selected={},query="",searchmode=false,notice=tr(C.language,"idle"),anim=Anim.new(C.reduce_motion and 15 or C.fps),particles=Part.new(C.reduce_motion and 0 or C.particles),lasttab=0,scroll=0,jobs=Jobs.new(),orphans={},activejob=nil,searchjob=nil,viewjob=nil,review=nil,confirm=nil},App) end
 function App:transition(kind)
  if C.reduce_motion then return end
@@ -72,7 +79,7 @@ function App:poll()
   end
  end
  if self.activejob then
-  if self.activejob.total_path and u.monotonic()-(self.activejob.progress_checked or 0)>=.05 then
+  if self.activejob.total_path and not self.activejob.git_progress and u.monotonic()-(self.activejob.progress_checked or 0)>=.05 then
    self.activejob.progress_checked=u.monotonic()
    local total=tonumber(u.read(self.activejob.total_path) or "")
    local bytes=tonumber(u.trim(u.run("stat -c %s -- "..u.quote(self.activejob.archive_path)) or "")) or 0
@@ -81,6 +88,7 @@ function App:poll()
   end
   local result=self.jobs:poll(self.activejob.id)
   update_pacman_progress(self.activejob,result)
+  update_git_progress(self.activejob,result)
   if result and not result.running then
    local completed=self.activejob; self.activejob=nil
    if not self.jobs:cleanup(completed.id) then self.orphans[#self.orphans+1]=completed.id end
