@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import textwrap
+import tarfile
 
 ROOT = Path(__file__).resolve().parent.parent
 LUA = os.environ.get("LUA", "lua")
@@ -91,7 +92,68 @@ def main() -> None:
         assert not log.exists() or "pacman" not in log.read_text(encoding="utf-8")
         assert not list(tmpdir.iterdir()), "failure path left temporary files"
 
-    print("AUR install command integration tests passed")
+        # Prepare runs inside a noclobber job worker.  A stale progress file
+        # must be replaceable, while a pre-existing symlink must never be
+        # followed or allowed to overwrite its target.
+        prepare_data = root / "prepare data"
+        prepare_build = prepare_data / "mommaur" / "build"
+        prepare_build.mkdir(parents=True)
+        archive_stage = root / "archive-stage" / "demo"
+        archive_stage.mkdir(parents=True)
+        (archive_stage / "PKGBUILD").write_text("pkgname=demo\npkgver=1.0\n", encoding="utf-8")
+        archive = root / "demo-source.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(archive_stage, arcname="demo", recursive=True)
+        write_executable(bindir / "curl", r"""
+            #!/bin/sh
+            head=0; out=; prev=
+            for arg in "$@"; do
+              [ "$arg" = '-fsSLI' ] && head=1
+              [ "$prev" = '-o' ] && out=$arg
+              prev=$arg
+            done
+            if [ "$head" -eq 1 ]; then
+              printf 'HTTP/2 200\r\nContent-Length: %s\r\n\r\n' "$(wc -c < "$FAKE_ARCHIVE" | awk '{print $1}')"
+              exit 0
+            fi
+            [ -n "$out" ] || exit 22
+            cp "$FAKE_ARCHIVE" "$out"
+        """)
+        write_executable(bindir / "git", r"""
+            #!/bin/sh
+            printf 'unexpected git fallback\n' > "$FAKE_GIT_LOG"
+            exit 1
+        """)
+        prepare_env = env.copy()
+        prepare_env.update(XDG_DATA_HOME=str(prepare_data), FAKE_ARCHIVE=str(archive),
+                           FAKE_GIT_LOG=str(root / "git-called"))
+        prepare_code = "package.path='./src/?.lua;'..package.path; print(assert(require('installer').command('prepare','demo')))"
+        prepare_command = subprocess.run([LUA, "-e", prepare_code], cwd=ROOT, env=prepare_env,
+                                         check=True, capture_output=True, text=True).stdout.strip()
+
+        def run_prepare():
+            return subprocess.run(["sh", "-c", "set -C; " + prepare_command], env=prepare_env,
+                                  capture_output=True, text=True)
+
+        total = prepare_build / "demo.total"
+        total.write_text("stale\n", encoding="utf-8")
+        result = run_prepare()
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        actual_total = total.read_text(encoding="utf-8").strip()
+        assert actual_total == str(archive.stat().st_size), (actual_total, archive.stat().st_size, result.stdout, result.stderr)
+        assert "pkgname=demo" in result.stdout
+        assert not (root / "git-called").exists(), "valid archive must not use the git fallback"
+
+        victim = root / "progress-victim"
+        victim.write_text("do not overwrite", encoding="utf-8")
+        total.unlink()
+        total.symlink_to(victim)
+        result = run_prepare()
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        assert victim.read_text(encoding="utf-8") == "do not overwrite"
+        assert not total.is_symlink() and total.read_text(encoding="utf-8").strip() == str(archive.stat().st_size)
+
+    print("AUR install command integration tests passed: install, prepare, noclobber, stale progress, symlink safety")
 
 
 if __name__ == "__main__":

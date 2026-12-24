@@ -7,8 +7,7 @@ local args = {...}
 local version = require("config").version
 if args[1] == "--version" or args[1] == "-V" then print("mommaur " .. version); os.exit(0) end
 if args[1] == "--help" or args[1] == "-h" then
-  if require("config").language=="en" then print("MOMMAUR "..version.." — AUR package manager\nUsage: mommaur [--version|--help|--check-updates|--update|--uninstall]\nTUI: W/S move, A/D tabs, Tab twice search, 0 Home, 1 Anime, 2 Streaming, Space select, Enter install (AUR), Backspace remove (Installed), Ctrl-Q quit.")
-  else print("MOMMAUR "..version.." — gerenciador de pacotes AUR\nUso: mommaur [--version|--help|--check-updates|--update|--uninstall]\nTUI: W/S navega, A/D abas, Tab duas vezes busca, 0 Início, 1 Anime, 2 Streaming, Space seleciona, Enter instala (AUR), Backspace remove (Instalados), Ctrl-Q sai.") end
+  print("MOMMAUR "..version.." — AUR package manager\nUsage: mommaur [--version|--help|--check-updates|--update|--uninstall]\nTUI: W/S move, A/D tabs, Tab twice search, 0 Home, 1 Anime, 2 Streaming, Space select, Enter install (AUR), Backspace remove (Installed), Ctrl-Q quit.")
   os.exit(0)
 end
 if args[1] == "--check-updates" then return require("updater").check(false) end

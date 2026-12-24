@@ -1,5 +1,8 @@
 package.path="./src/?.lua;"..package.path
 local input=require("input")
+local tr=require("i18n")
+assert(tr("pt-BR","error")=="Oops... something went wrong. Let's fix it.","the product fallback must be English")
+if not os.getenv("MOMMAUR_LANG") then assert(require("config").language=="en","English must be the default language") end
 local modified=assert(input.modified("[97;6u")); assert(modified.key=="a" and modified.ctrl and modified.shift and not modified.alt)
 local tab=assert(input.modified("[9;8u")); assert(tab.key=="TAB" and tab.ctrl and tab.shift and tab.alt)
 local app=require("app").new()

@@ -66,7 +66,7 @@ logo() {
   printf '│\n  ╰──────────────────────────────────────────────────────────────╯\n'
   esc "$RESET"
   gradient_color 3
-  printf '    Fufu~ a Mommy vai preparar tudo para você...\n'
+  printf '    Fufu~ Mommy is getting everything ready for you...\n'
   esc "$DIM"
   printf '    Secure release installer · HTTPS · SHA-256 verified\n\n'
   esc "$RESET"
@@ -76,7 +76,7 @@ banner() {
   if [ "$ANIM" -eq 0 ]; then
     printf '\n'
     printf '%s\n' '  /\_/\    ✦' ' ( o.o )   MOMMAUR' '  > ^ <    MOMMY AUR BOOTSTRAP'
-    printf '    Fufu~ a Mommy está preparando tudo para você...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'
+    printf '    Fufu~ Mommy is getting everything ready for you...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'
     return
   fi
   FRAME=0
@@ -104,18 +104,18 @@ banner() {
 STEP=0
 mommy_step_message() {
   case "$1" in
-    1) printf 'Fufu~ preparando um cantinho seguro...';;
-    2) printf 'Deixa a Mommy conhecer o seu sistema...';;
-    3) printf 'Procurando a arquitetura perfeita...';;
-    4) printf 'Reunindo os ingredientes com carinho...';;
-    5) printf 'Consultando a nuvem do GitHub...';;
-    6) printf 'Escolhendo o pacote certo para você...';;
-    7) printf 'Trago tudo com amor e bytes medidos...';;
-    8) printf 'Conferindo cada byte com cuidado...';;
-    9) printf 'Abrindo o presente com segurança...';;
-    10) printf 'Montando tudo no seu lugar...';;
-    11) printf 'Testando se a Mommy está prontinha...';;
-    12) printf 'Quase lá, fufu~ finalizando...';;
+    1) printf 'Mommy is preparing a safe space...';;
+    2) printf 'Let Mommy discover your system...';;
+    3) printf 'Looking for the perfect architecture...';;
+    4) printf 'Gathering everything with care...';;
+    5) printf 'Checking GitHub...';;
+    6) printf 'Choosing the right package for you...';;
+    7) printf 'Fetching everything with measured bytes...';;
+    8) printf 'Checking every byte carefully...';;
+    9) printf 'Opening the verified bundle safely...';;
+    10) printf 'Installing everything in place...';;
+    11) printf 'Making sure Mommy is ready...';;
+    12) printf 'Almost there, Mommy is finishing...';;
   esac
 }
 step_start() {
@@ -138,7 +138,7 @@ step_fail() {
 }
 fail() {
   code=${2:-1}; step_fail
-  if [ "$ANIM" -eq 1 ]; then esc "$RED$BOLD"; printf '  Mommy diz: vamos revisar isso com carinho...\n'; esc "$RESET"; fi
+  if [ "$ANIM" -eq 1 ]; then esc "$RED$BOLD"; printf '  Mommy says: let us review that together...\n'; esc "$RESET"; fi
   printf 'MOMMAUR bootstrap: %s\n' "$1" >&2; exit "$code"
 }
 celebrate() {

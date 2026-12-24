@@ -27,7 +27,7 @@ local cp=Circular.new(T); local progress_canvas=Canvas.new(60,24,T); cp:draw(pro
 assert(has_text(progress_canvas,26,12,"042.891%"),"percentage must be centered in the ring")
 local unknown=Canvas.new(60,24,T); cp:draw(unknown,30,12,10,{known=false,current=0,total=0,time=0,status="running",label="DOWNLOAD"})
 assert(has_text(unknown,26,12,"---.---%"),"unknown total must remain indeterminate")
-local Renderer=require("renderer"); local base=require("config"); local cfg={version=base.version,language="pt-BR",tabs=base.tabs,keys=base.keys,profile="PERFORMANCE",fps=15,particles=0,truecolor=false,color_level="basic",no_color=false,unicode=true,high_contrast=false,reduce_motion=true}
+local Renderer=require("renderer"); local base=require("config"); local cfg={version=base.version,language="en",tabs=base.tabs,keys=base.keys,profile="PERFORMANCE",fps=15,particles=0,truecolor=false,color_level="basic",no_color=false,unicode=true,high_contrast=false,reduce_motion=true}
 local function fake_app() return {idx=1,tab=1,rows={{Name="demo",Version="1.0",Description="Demo"}},selected={},notice="ready",terminal={size=function() return 24,80 end}} end
 local function capture(renderer,app) local old=io.write; local chunks={}; io.write=function(...) for i=1,select('#',...) do chunks[#chunks+1]=tostring(select(i,...)) end end; local ok,err=pcall(function() renderer:draw(app) end); io.write=old; assert(ok,err); return table.concat(chunks) end
 local app=fake_app(); local renderer=Renderer.new(app,cfg); local output=capture(renderer,app); assert(output:find("MOMMAUR",1,true),"renderer must draw the real application")
