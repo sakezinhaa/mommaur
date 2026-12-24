@@ -42,3 +42,4 @@ EOF
 fi
 if command -v python3 >/dev/null 2>&1; then python3 "$ROOT/tests/tty_integration.py"; python3 "$ROOT/tests/install_flow.py"; python3 "$ROOT/tests/bootstrap_install.py"; python3 "$ROOT/tests/updater_uninstall.py"; fi
 if command -v actionlint >/dev/null 2>&1; then actionlint "$ROOT"/.github/workflows/*.yml; else echo '[skip] actionlint not installed'; fi
+if command -v shellcheck >/dev/null 2>&1; then shellcheck --severity=error -s sh "$ROOT/install.sh" "$ROOT"/scripts/*.sh "$ROOT/packaging/uninstall.sh" "$ROOT/tests/install_safety.sh"; else echo '[skip] shellcheck not installed'; fi
