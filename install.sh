@@ -3,6 +3,7 @@
 # artifact is authenticated and structurally validated before a destination is touched.
 set -u
 REPO=${MOMMAUR_REPO:-sakezinhaa/mommaur}
+OS_RELEASE=${MOMMAUR_OS_RELEASE:-/etc/os-release}
 MODE=${MOMMAUR_INSTALL_MODE:-user}
 STYLE=${MOMMAUR_BOOTSTRAP_STYLE:-ULTRA}
 TTY=0; COLOR=0; TRUECOLOR=0
@@ -140,8 +141,8 @@ step_done
 
 step_start 2 'Detecting Linux distribution'
 case "$(uname -s 2>/dev/null || true)" in Linux) ;; *) fail 'Linux is required.';; esac
-[ -r /etc/os-release ] || fail 'Cannot identify distribution: /etc/os-release is missing.'
-. /etc/os-release
+[ -r "$OS_RELEASE" ] || fail "Cannot identify distribution: $OS_RELEASE is missing."
+. "$OS_RELEASE"
 case "${ID:-} ${ID_LIKE:-}" in *arch*|*manjaro*|*endeavouros*|*garuda*) ;; *) fail "Arch Linux or an Arch derivative is required (detected: ${PRETTY_NAME:-unknown}).";; esac
 step_done
 

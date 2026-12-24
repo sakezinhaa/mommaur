@@ -46,6 +46,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mommaur-bootstrap-test-") as raw:
         base = pathlib.Path(raw)
         archive = make_fixture(base)
+        os_release = base / "os-release"
+        os_release.write_text("ID=arch\nPRETTY_NAME='Arch Linux test'\n")
         fakebin = base / "fakebin"
         fakebin.mkdir()
         curl = fakebin / "curl"
@@ -76,6 +78,7 @@ esac
         env = os.environ.copy()
         env.update({"PATH": str(fakebin) + os.pathsep + env["PATH"],
                     "MOMMAUR_REPO": "test-owner/test-repo",
+                    "MOMMAUR_OS_RELEASE": str(os_release),
                     "FIXTURE_JSON": str(base / "release.json"),
                     "FIXTURE_SUM": str(base / "release.sha256"),
                     "FIXTURE_ARCHIVE": str(archive)})
