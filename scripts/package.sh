@@ -4,6 +4,13 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT/scripts/install-safety.sh"
 VERSION=$(sed -n 's/.*version="\([^"]*\)".*/\1/p' "$ROOT/src/config.lua" | head -n1)
 [ -n "$VERSION" ] || { echo 'Could not read version' >&2; exit 1; }
+PKGVERSION=$(sed -n 's/^pkgver=//p' "$ROOT/packaging/PKGBUILD" | head -n1)
+[ "$PKGVERSION" = "$VERSION" ] || { echo "Version mismatch: src/config.lua=$VERSION packaging/PKGBUILD=$PKGVERSION" >&2; exit 1; }
+TAG=${GITHUB_REF_NAME:-}
+if [ -n "$TAG" ]; then
+  printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Refusing non-stable or malformed tag: $TAG" >&2; exit 1; }
+  [ "$TAG" = "v$VERSION" ] || { echo "Tag $TAG does not match application version $VERSION" >&2; exit 1; }
+fi
 OUT=${1:-"$ROOT/dist"}; mkdir -p "$OUT"; OUT=$(CDPATH= cd -- "$OUT" && pwd); TMP=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-package.XXXXXXXX"); trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 for tool in zip tar sha256sum find awk sort grep; do command -v "$tool" >/dev/null 2>&1 || { echo "Missing packaging dependency: $tool" >&2; exit 1; }; done
 # The previous build mislabeled an unvalidated ARM bundle; never leave it in

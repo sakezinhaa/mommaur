@@ -29,6 +29,17 @@ mommaur_require_absent() {
     if [ -e "$ma_path" ] || [ -L "$ma_path" ]; then echo "Refusing to overwrite pre-existing temporary path: $ma_path" >&2; return 1; fi
   done
 }
+# Newline-delimited manifests cannot represent every Linux filename safely.
+mommaur_reject_newlines() {
+  mr_dir=$1; MR_NL='
+'
+  export MR_NL
+  find "$mr_dir" -mindepth 1 -exec sh -c '
+    for mr_path do
+      case $mr_path in *"$MR_NL"*) exit 1;; esac
+    done
+  ' sh {} +
+}
 # Refuse to discard files which are not represented in the staged release.
 # The comparison is type-aware and never follows a symbolic link.
 mommaur_check_preserve_tree() {
@@ -58,6 +69,7 @@ mommaur_check_preserve_tree() {
 mommaur_write_manifest() {
   mw_dir=$1; mw_label=$2
   [ -d "$mw_dir" ] && [ ! -L "$mw_dir" ] || return 1
+  mommaur_reject_newlines "$mw_dir" || return 1
   {
     printf 'MOMMAUR %s\n' "$mw_label"
     (CDPATH= cd -- "$mw_dir" && find . -mindepth 1 ! -path './.mommaur-managed' -printf '%y %P\n' | awk '{printf "%s%s\n", toupper(substr($0, 1, 1)), substr($0, 2)}' | LC_ALL=C sort)
@@ -68,6 +80,7 @@ mommaur_verify_manifest() {
   mv_dir=$1
   [ -d "$mv_dir" ] || return 0
   [ ! -L "$mv_dir" ] && [ -f "$mv_dir/.mommaur-managed" ] && [ ! -L "$mv_dir/.mommaur-managed" ] || return 1
+  mommaur_reject_newlines "$mv_dir" || { echo "Refusing a tree with newline-containing paths: $mv_dir" >&2; return 1; }
   awk '
     NR == 1 { if ($0 !~ /^MOMMAUR /) exit 1; next }
     $0 == "" { next }

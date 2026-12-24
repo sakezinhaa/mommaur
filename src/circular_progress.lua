@@ -4,6 +4,7 @@ local CircularProgress={}; CircularProgress.__index=CircularProgress
 local BlockRenderer=require("block_renderer"); local Braille=require("braille")
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function percent_text(value) value=tonumber(value) or 0; return string.format("%07.3f%%",clamp(value,0,100)) end
+local function clean(s) return tostring(s or ""):gsub("[%z\1-\31\127]","?") end
 function CircularProgress.new(theme) return setmetatable({theme=theme,blocks=BlockRenderer.new(theme)},CircularProgress) end
 function CircularProgress.draw(self,canvas,cx,cy,rx,state)
  state=state or {}; local T=self.theme; local known=state.known==true; local total=tonumber(state.total) or 0; local current=tonumber(state.current) or 0
@@ -29,7 +30,7 @@ function CircularProgress.draw(self,canvas,cx,cy,rx,state)
  canvas:text(cx-math.floor(#center/2),cy,center,T:fg(center_color),bg,#center)
  local label=state.label or (status=="done" and "COMPLETE" or (status=="error" and "TRANSFER FAILED" or (known and "TRANSFERRED BYTES" or "WAITING FOR SIZE")))
  canvas:text(cx-math.floor(#label/2),cy+2,label,T:fg(T.colors.mist),bg,#label)
- if state.detail then local detail_y=state.detail_y or (cy+3); canvas:text(cx-math.floor(#state.detail/2),detail_y,state.detail,T:fg(T.colors.soft_lilac),bg,#state.detail) end
+ if state.detail then local detail_y=state.detail_y or (cy+3); local detail=clean(state.detail); canvas:text(cx-math.floor(#detail/2),detail_y,detail,T:fg(T.colors.soft_lilac),bg,#detail) end
  return value
 end
 function CircularProgress.percent_text(value) return percent_text(value) end

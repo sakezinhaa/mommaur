@@ -14,6 +14,9 @@ if not os.getenv("MOMMAUR_LANG") then assert(require("config").language=="en","E
 local modified=assert(input.modified("[97;6u")); assert(modified.key=="a" and modified.ctrl and modified.shift and not modified.alt)
 local tab=assert(input.modified("[9;8u")); assert(tab.key=="TAB" and tab.ctrl and tab.shift and tab.alt)
 local app=require("app").new()
+local real_start=app.jobs.start; app.jobs.start=function() return nil,"disabled in unit test" end
+local search_app=require("app").new(); search_app.tab=2; search_app.searchjob=42; local cancelled_search
+search_app.jobs.cancel=function(_,id) cancelled_search=id; return true end; search_app:search(""); assert(cancelled_search==42 and search_app.searchjob==nil and search_app.orphans[1]==42,"overlapping searches must cancel and track the previous job")
 app.tab=5; app.rows={{Name="demo"}}; app.idx=1; app.selected.demo=true
 assert(app:action("MODIFIED",tab)); assert(app.confirm and app.confirm.action=="remove-many" and app.confirm.name=="demo")
 app.confirm=nil; app.selected.demo=nil; app.tab=2
@@ -49,6 +52,7 @@ local replies={
  {running=true,stdout="loading packages...\n(1/2) installing one...\n(2/2) installing two...\n",stderr=""},
  {running=true,stdout="loading packages...\n(1/2) installing one...\n(2/2) installing two...\n:: Running post-transaction hooks...\n",stderr=""},
 }
+app.jobs.start=real_start; app.viewjob=nil; app.searchjob=nil; app.orphans={}; assert(app.jobs:active_count()==0,"test jobs must be isolated before mocked polling")
 local real_poll=app.jobs.poll; app.jobs.poll=function() return table.remove(replies,1) end
 app.activejob={id=1,action="install",name="demo"}
 app:poll(); assert(app.activejob.progress_current==0 and app.activejob.progress_total==2,"the first running package must not be counted complete")

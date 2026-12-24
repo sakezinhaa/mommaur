@@ -34,6 +34,10 @@ manifest_dir="$TMP/manifest"; mkdir "$manifest_dir"; printf 'program\n' >"$manif
 printf 'do not delete\n' >"$manifest_dir/user.conf"
 if mommaur_verify_manifest "$manifest_dir" 2>/dev/null; then echo 'accepted an unlisted file during uninstall validation' >&2; exit 1; fi
 test "$(cat "$manifest_dir/user.conf")" = 'do not delete'
+newline_dir="$TMP/newline"; mkdir "$newline_dir"; printf 'program\n' >"$newline_dir/main.lua"
+printf 'unexpected\n' >"$newline_dir/$(printf 'bad\nname.lua')"
+if mommaur_write_manifest "$newline_dir" 'test' 2>/dev/null; then echo 'accepted newline-containing paths in a manifest tree' >&2; exit 1; fi
+test ! -e "$newline_dir/.mommaur-files"
 if [ "$(id -u)" -eq 0 ]; then
   foreign="$TMP/foreign-uid"; mkdir "$foreign"; printf 'MOMMAUR test\n' >"$foreign/.mommaur-managed"; chown 1 "$foreign" "$foreign/.mommaur-managed"
   if mommaur_check_dest "$foreign" 2>/dev/null; then echo 'accepted a directory owned by another UID' >&2; exit 1; fi

@@ -30,7 +30,8 @@ function App:transition(kind)
  self.anim:add("ui-transition",.32,function(effect) self.transition_progress=self.anim:ease(effect.elapsed/effect.duration) end,function() self.transition_kind=nil; self.transition_progress=nil end)
 end
 function App:search(q,kind)
- self.notice=tr(C.language,"search"); self.searchjob=nil
+ self.notice=tr(C.language,"search")
+ if self.searchjob then self.jobs:cancel(self.searchjob); self.orphans[#self.orphans+1]=self.searchjob; self.searchjob=nil end
  if q=="" then
   if self.tab==1 or self.tab==3 or self.tab==4 then self:loadtab() else self.rows={}; self.notice=tr(C.language,"empty") end
   return
@@ -176,7 +177,7 @@ function App:start_final_install(name,password)
  self.install_phase=nil; self.activejob={id=id,action="install",name=name,started_at=u.monotonic()}; self.notice="install "..name.." started"
 end
 function App:begin_install(item)
- local deps,err=installer.dependencies(item.name)
+ local deps,err=installer.dependencies(item.name,true)
  if not deps then self.notice=tr(C.language,"error").." "..tostring(err):sub(1,180); self.install_phase=nil; return end
  self.review=nil; self.install_phase={deps=deps}
  if #deps>0 then self:prompt_sudo({action="install-deps",name=item.name,deps=deps}) else self:start_build(item.name) end
@@ -259,9 +260,10 @@ function App:action(key,meta)
  return true
 end
 function App:run()
- if os.execute("test \"$(id -u)\" = 0") == true then io.stderr:write(tr(C.language,"root").."\n") end
+ local uid_probe=u.run("id -u"); if not uid_probe then io.stderr:write("MOMMAUR could not determine the invoking UID; refusing to continue.\n"); return end
+ if u.trim(uid_probe)=="0" then io.stderr:write(tr(C.language,"root").."\n"); return end
  local t=termmod.new(); local ok,e=t:enter(); if not ok then io.stderr:write("MOMMAUR needs an interactive terminal: "..tostring(e).."\n"); return end; self.terminal=t
- local success,err=xpcall(function() self:loadtab(); local alive=true; while alive do local before=u.monotonic(); if not C.reduce_motion then self.anim:update(before); self.particles:update(self.anim.dt) end; local poll_interval=self.activejob and .05 or .1; if not self.last_poll or before-self.last_poll>=poll_interval then self.last_poll=before; self:poll() end; self:render(); local key,meta=t:read(); if key then alive=self:action(key,meta) end; local wait=1/(self.anim.fps or 30)-(u.monotonic()-before); if wait>0 then os.execute("sleep "..string.format("%.4f",wait)) end end end,debug.traceback)
+ local success,err=xpcall(function() self:loadtab(); local alive=true; while alive do local before=u.monotonic(); if not C.reduce_motion then self.anim:update(before); self.particles:update(self.anim.dt) end; local poll_interval=self.activejob and .05 or .1; if not self.last_poll or before-self.last_poll>=poll_interval then self.last_poll=before; self:poll() end; self:render(); local key,meta=t:read(); if key then alive=self:action(key,meta) end; local wait=1/(self.anim.fps or 30)-(u.monotonic()-before); if wait>0 then u.sleep(wait) end end end,debug.traceback)
  self.sudo_prompt=nil; self.install_phase=nil; self.jobs:shutdown(); t:leave(); if not success then io.stderr:write("\nMOMMAUR error: "..tostring(err).."\n") end
 end
 return App

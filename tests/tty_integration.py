@@ -66,14 +66,26 @@ def measure_rate(target):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     env = os.environ.copy()
-    env.update(TERM="xterm-256color", MOMMAUR_FPS=str(target), MOMMAUR_PARTICLES="0")
+    env.update(TERM="xterm-256color", COLORTERM="truecolor", MOMMAUR_FPS=str(target),
+               MOMMAUR_PARTICLES="0", MOMMAUR_AUR_PACKAGES="https://127.0.0.1:9/packages.gz")
     proc = subprocess.Popen([LUA, "main.lua"], cwd=ROOT, stdin=slave,
                             stdout=slave, stderr=slave, env=env, close_fds=True)
     os.close(slave)
     data = bytearray()
-    started = time.monotonic()
-    deadline = started + 0.8
     try:
+        # Let startup, the local failed fixture request, and the first job
+        # handshake finish before measuring steady-state frame pacing.
+        warmup_deadline = time.monotonic() + 0.25
+        while time.monotonic() < warmup_deadline:
+            ready, _, _ = select.select([master], [], [], 0.02)
+            if ready:
+                try:
+                    os.read(master, 262144)
+                except OSError:
+                    break
+        data.clear()
+        started = time.monotonic()
+        deadline = started + 0.8
         while time.monotonic() < deadline:
             ready, _, _ = select.select([master], [], [], 0.02)
             if ready:

@@ -8,5 +8,6 @@ for _,bad in ipairs({"01","-","1.","1e","1e+","--1","[1,]",'{"a":}',"true false"
 local aur=require("aur")
 local fixture='{"version":5,"type":"search","resultcount":1,"results":[{"ID":123456,"Name":"ani-cli","PackageBaseID":123456,"PackageBase":"ani-cli","Version":"4.0.0-1","Description":"Simple script to browse and watch anime","URL":"https://example.invalid","NumVotes":42,"Popularity":1.2,"OutOfDate":null,"Maintainer":"mom","FirstSubmitted":1700000000,"LastModified":1710000000,"URLPath":"/cgit/aur.git/snapshot/ani-cli.tar.gz","Depends":["curl"],"MakeDepends":[],"License":["MIT"]}]}'
 local response,err=aur.decode(fixture); assert(response,err); eq(response.version,5); eq(response.results[1].Name,"ani-cli"); eq(response.results[1].OutOfDate,json.null)
+local null_description=aur.decode('{"results":[{"Name":"anime","Description":null}]}'); assert(null_description); eq(#aur.filter(null_description.results,"Anime"),1,"null descriptions must not break filters"); eq(tostring(json.null),"","null must render as absent text")
 local truncated=aur.decode(fixture:sub(1,-3)); assert(truncated==nil,"truncated API JSON was accepted")
 print("JSON/AUR integration tests passed")

@@ -25,7 +25,8 @@ local function current_uid()
 end
 function M.default_root(uid,tmpdir)
  uid=numeric_uid(uid); assert(uid,"numeric UID required")
- tmpdir=tmpdir or os.getenv("TMPDIR") or "/tmp"
+ if not tmpdir or tmpdir=="" then tmpdir=os.getenv("TMPDIR") end
+ if not tmpdir or tmpdir=="" then tmpdir="/tmp" end
  return tmpdir.."/mommaur-jobs-"..uid
 end
 function M.inspect_root(root,uid)
@@ -143,8 +144,31 @@ function M:start(command,opts)
  local job={id=id,pid=pid,pgid=pid,base=base,out=out,err=errpath,status=status,cancel_file=cancel,label=opts.label or "operation",started=os.time(),cleaned=false,max_output=output_limit(opts.max_output)}
  self.jobs[id]=job; self.by_pid[pid]=id; return id,pid
 end
-local function pid_alive(pid) local ok=os.execute("kill -0 "..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
-local function group_alive(pid) local ok=os.execute("kill -0 -"..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
+local function proc_info(pid)
+ local text=u.read("/proc/"..tostring(pid).."/stat"); if not text then return nil end
+ local rest=text:match("^%d+%s+.*%)%s+(.*)$"); if not rest then return nil end
+ local state,ppid,pgrp=rest:match("^(%S+)%s+(%S+)%s+(%S+)")
+ return {state=state,ppid=tonumber(ppid),pgrp=tonumber(pgrp)}
+end
+local function pid_alive(pid)
+ pid=tonumber(pid); if not pid then return false end
+ local info=proc_info(pid); if info and info.state=="Z" then return false end
+ local ok=os.execute("kill -0 "..pid.." 2>/dev/null"); return ok==true or ok==0
+end
+local function group_alive(pgid)
+ pgid=tonumber(pgid); if not pgid then return false end
+ if pid_alive(pgid) then return true end
+ local ok=os.execute("kill -0 -"..pgid.." 2>/dev/null"); if not (ok==true or ok==0) then return false end
+ -- A zombie leader can keep kill(-pgid) successful after the worker exits.
+ -- Only a non-zombie member keeps the group alive; fail closed if /proc is unreadable.
+ local paths=u.run("printf '%s\\n' /proc/[0-9]*"); if not paths then return true end
+ local saw_info=false
+ for path in paths:gmatch("[^\n]+") do
+  local pid=path:match("([%d]+)$"); local info=pid and proc_info(pid)
+  if info then saw_info=true; if info.pgrp==pgid and info.state~="Z" then return true end end
+ end
+ return not saw_info
+end
 local function unsafe_poll(j,why)
  return {running=false,id=j.id,pid=j.pid,code=125,stdout="",stderr=why,unexpected=true}
 end

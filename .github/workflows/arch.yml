@@ -1,0 +1,45 @@
+name: Arch Linux package
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux/archlinux:latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Arch build tools
+        run: |
+          pacman -Sy --noconfirm --needed base-devel git curl lua python zip namcap sudo
+          id builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+      - name: Run project tests
+        run: |
+          su -s /bin/bash builder -c "cd '$GITHUB_WORKSPACE' && make verify LUA=lua"
+      - name: Validate PKGBUILD and SRCINFO
+        run: |
+          su -s /bin/bash builder -c "cd '$GITHUB_WORKSPACE/packaging' && makepkg --printsrcinfo > /tmp/mommaur.SRCINFO && diff -u .SRCINFO /tmp/mommaur.SRCINFO"
+      - name: Build package as an unprivileged user
+        run: |
+          su -s /bin/bash builder -c "cd '$GITHUB_WORKSPACE/packaging' && makepkg --clean --cleanbuild --noconfirm"
+      - name: Analyze PKGBUILD and package
+        run: |
+          cd "$GITHUB_WORKSPACE/packaging"
+          namcap PKGBUILD
+          namcap mommaur-*.pkg.tar.*
+      - name: Install and smoke-test in the disposable container
+        run: |
+          pacman -U --noconfirm "$GITHUB_WORKSPACE"/packaging/mommaur-*.pkg.tar.*
+          su -s /bin/bash builder -c 'mommaur --version'
+          pacman -R --noconfirm mommaur
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mommaur-arch-package
+          path: packaging/mommaur-*.pkg.tar.*
+          if-no-files-found: error

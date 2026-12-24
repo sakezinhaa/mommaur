@@ -13,7 +13,7 @@ local color_level=truecolor and "truecolor" or (term:find("256",1,true) and "256
 local function key(name,default) local value=os.getenv("MOMMAUR_KEY_"..name:upper()); if value and #value==1 then return value:lower() end; return default end
 return {
  version="1.1.2", language=os.getenv("MOMMAUR_LANG") or "en", profile=profile,
- fps=tonumber(os.getenv("MOMMAUR_FPS")) or selected.fps, particles=tonumber(os.getenv("MOMMAUR_PARTICLES")) or selected.particles,
+ fps=(function() local value=tonumber(os.getenv("MOMMAUR_FPS")); if not value or value<=0 or value>1000 then return selected.fps end return value end)(), particles=(function() local value=tonumber(os.getenv("MOMMAUR_PARTICLES")); if not value or value<0 then return selected.particles end return value end)(),
  aur="https://aur.archlinux.org/rpc/v5", aur_packages=os.getenv("MOMMAUR_AUR_PACKAGES") or "https://aur.archlinux.org/packages.gz", repo=os.getenv("MOMMAUR_REPO") or "sakezinhaa/mommaur",
  truecolor=truecolor, color_level=color_level, no_color=no_color, unicode=unicode, contrast=contrast, high_contrast=contrast=="high" or accessible,
  accessible=accessible, reduce_motion=os.getenv("MOMMAUR_REDUCE_MOTION")=="1" or accessible,

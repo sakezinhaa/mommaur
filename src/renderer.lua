@@ -5,13 +5,17 @@ local CircularProgress=require("circular_progress"); local ProgressAnimator=requ
 local Easing=require("easing"); local u=require("util"); local tr=require("i18n")
 local tab_i18n={"tab_home","tab_aur","tab_anime","tab_streaming","tab_installed","tab_history","tab_cache"}
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
-local function safe(s) local out=tostring(s or ""):gsub("[%z\1-\8\11\12\14-\31\127]","?"); out=out:gsub("\27","?"); return out end
+local function safe(s) local out=tostring(s or ""):gsub("[%z\1-\31\127]","?"); return out end
 local function join(t) if type(t)~="table" then return "" end; return table.concat(t,", ") end
 local function text_width(T,s) return T:width(s) end
 local function text_wrap(T,text,width)
- text=safe(text); local out={}; width=math.max(1,width or 1)
- while text_width(T,text)>width do local part=T:take(text,width); out[#out+1]=part; text=text:sub(#part+1) end
- out[#out+1]=text; return out
+ text=tostring(text or ""); local out={}; width=math.max(1,width or 1)
+ for line in (text.."\n"):gmatch("(.-)\n") do
+  local raw=safe(line)
+  while text_width(T,raw)>width do local part=T:take(raw,width); out[#out+1]=part; raw=raw:sub(#part+1) end
+  out[#out+1]=raw
+ end
+ return out
 end
 function Renderer.new(app,config)
  config=config or require("config"); local T=Theme.create(config)

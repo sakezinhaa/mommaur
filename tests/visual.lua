@@ -30,6 +30,8 @@ local cp=Circular.new(T); local progress_canvas=Canvas.new(60,24,T); cp:draw(pro
 assert(has_text(progress_canvas,26,12,"042.891%"),"percentage must be centered in the ring")
 local unknown=Canvas.new(60,24,T); cp:draw(unknown,30,12,10,{known=false,current=0,total=0,time=0,status="running",label="DOWNLOAD"})
 assert(has_text(unknown,26,12,"---.---%"),"unknown total must remain indeterminate")
+local detail_canvas=Canvas.new(60,24,T); cp:draw(detail_canvas,30,12,10,{known=true,current=1,total=2,time=0,status="running",label="DOWNLOAD",detail="bad\n\27[31mstage",detail_y=16})
+for _,cell in pairs(detail_canvas.cells) do assert(not cell.ch:find("\27",1,true) and not cell.ch:find("\n",1,true),"terminal controls must not reach rendered cells") end
 local Renderer=require("renderer"); local base=require("config"); local cfg={version=base.version,language="en",tabs=base.tabs,keys=base.keys,profile="PERFORMANCE",fps=15,particles=0,truecolor=false,color_level="basic",no_color=false,unicode=true,high_contrast=false,reduce_motion=true}
 local function fake_app() return {idx=1,tab=1,rows={{Name="demo",Version="1.0",Description="Demo"}},selected={},notice="ready",terminal={size=function() return 24,80 end}} end
 local function capture(renderer,app) local old=io.write; local chunks={}; io.write=function(...) for i=1,select('#',...) do chunks[#chunks+1]=tostring(select(i,...)) end end; local ok,err=pcall(function() renderer:draw(app) end); io.write=old; assert(ok,err); return table.concat(chunks) end

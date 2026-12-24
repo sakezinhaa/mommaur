@@ -11,7 +11,7 @@ MOMMAUR is a Lua 5.4 terminal interface for AUR discovery and package management
 
 ## Requirements
 
-Linux, Lua 5.4 (the target) or compatible Lua 5.5, curl, gzip, git, pacman/makepkg for package operations, and `/usr/bin/stdbuf` from coreutils for live pacman output. JSON decoding is included in `src/json.lua`; there is no Lua JSON package dependency. The terminal should support ANSI escape codes. Source builds are architecture independent; release tarballs contain a Lua launcher and source, not native ELF binaries. Packaging additionally uses the Arch/GNU shell utilities (`find`, `stat`, `tar`, `zip`, and `sha256sum`). `make verify LUA=/path/to/lua5.4` runs the suite with a specific Lua 5.4 interpreter.
+Linux, Lua 5.4 (the target) or compatible Lua 5.5, curl, gzip, git, pacman/makepkg and sudo for package operations, `base-devel` for compiling AUR packages on Arch, and `/usr/bin/stdbuf` from coreutils for live pacman output. JSON decoding is included in `src/json.lua`; there is no Lua JSON package dependency. The terminal should support ANSI escape codes. Source builds are architecture independent; release tarballs contain a Lua launcher and source, not native ELF binaries. Packaging additionally uses the Arch/GNU shell utilities (`find`, `stat`, `tar`, `zip`, and `sha256sum`). `make verify LUA=/path/to/lua5.4` runs the suite with a specific Lua 5.4 interpreter.
 
 ## Install
 
@@ -30,13 +30,6 @@ sudo make install
 
 The release bootstrap defaults to the official `sakezinhaa/mommaur` repository, so no manual repository configuration is needed. It verifies HTTPS, safe archive paths and types, and an exact SHA-256 entry for the selected artifact. Missing, duplicate, ambiguous, or malformed checksum entries are rejected. Installation also checks directory/marker/launcher ownership and symbolic links, writes a `.mommaur-managed` file allowlist, validates the installed launcher, and rolls back on failure. If an existing managed tree contains unrecognized files, installation refuses the replacement instead of deleting them. Legacy directories without a usable allowlist are not recursively removed; inspect them manually. Configuration and history in the XDG data directory are not touched. Forks and tests can override the repository with `MOMMAUR_REPO=owner/repository`. The package workflow emits an x86_64-labeled Lua source/launcher bundle and a source ZIP; aarch64 is rejected until it has its own validated artifact.
 
-The Arch PKGBUILD uses `sakezinhaa/mommaur` by default and requires `MOMMAUR_SOURCE_SHA256` for the tagged source archive. It rejects missing or malformed hashes rather than using `SKIP`; `MOMMAUR_REPO` remains an optional fork/test override.
-
-```sh
-cd packaging
-MOMMAUR_SOURCE_SHA256=64_HEX_DIGEST makepkg
-```
-
 Install from the official repository:
 
 ```sh
@@ -44,6 +37,45 @@ curl -fsSL https://raw.githubusercontent.com/sakezinhaa/mommaur/main/install.sh 
 ```
 
 The default `ULTRA` bootstrap is an animated Mommy experience on a color-capable TTY: an aligned lavender wordmark, a restrained midnight-violet/lavender/pastel-pink gradient, soft particles, step transitions, an animated download bar with measured bytes and three-decimal percentages, and a final celebration. It uses the same visual palette as the Lavender Dream TUI without changing the secure installation transaction. `MOMMAUR_BOOTSTRAP_STYLE=BALANCED` reduces the animation workload; `ACCESSIBLE`, `MOMMAUR_ACCESSIBLE=1`, or `MOMMAUR_REDUCE_MOTION=1` selects static text and disables color. `NO_COLOR`, terminals without color support, and redirected output use plain text without ANSI animation. Download percentages are shown only when the server provides a real total; unknown totals stay indeterminate.
+
+## Arch Linux packaging and AUR readiness
+
+`packaging/PKGBUILD` builds the Lua source and launcher as an architecture-independent Arch package. It installs the executable in `/usr/bin`, application files in `/usr/share/mommaur`, documentation in `/usr/share/doc/mommaur`, and the license in `/usr/share/licenses/mommaur`. The source is pinned to an immutable GitHub commit archive with an exact SHA-256; the PKGBUILD does not use `SKIP`, does not require root during `package()`, and does not install a second ownership marker when pacman already owns the files.
+
+```sh
+cd packaging
+makepkg --printsrcinfo > .SRCINFO
+makepkg --clean --cleanbuild
+namcap PKGBUILD
+namcap mommaur-*.pkg.tar.*
+```
+
+The Arch CI workflow runs the complete test suite, validates `.SRCINFO`, builds as an unprivileged user, runs `namcap`, and installs/removes the package only inside a disposable Arch container.
+
+### Security model
+
+- AUR snapshots and PKGBUILDs are reviewed and built only as the invoking unprivileged user. MOMMAUR never runs `makepkg` or a PKGBUILD through `sudo`.
+- Privilege escalation is limited to the reviewed pacman install/removal commands after explicit in-TUI confirmation. The sudo password is entered in a hidden prompt and passed through a private pipe, never argv, environment variables, logs, or the PKGBUILD.
+- Downloaded archives require HTTPS, exact unique SHA-256 entries, safe paths, and regular files/directories only. Package artifacts are checked for provenance, ownership, type, and supported package extensions before installation.
+- Local and release updates use staged trees, ownership/manifest checks, symlink refusal, atomic swaps, launcher smoke tests, and rollback on failure or interruption. Unknown user files block replacement instead of being deleted.
+- Configuration, history, and XDG user data are preserved during program updates and removal unless the user explicitly confirms data deletion.
+
+### AUR submission preparation
+
+The repository contains a ready-to-review `packaging/PKGBUILD` and generated `packaging/.SRCINFO`. Publication to the AUR is a separate, explicitly authorized action; this project does not push to the AUR automatically. When authorized, the maintainer can use:
+
+```sh
+git clone ssh://aur@aur.archlinux.org/mommaur.git
+cp packaging/PKGBUILD packaging/.SRCINFO /path/to/mommaur-aur/
+cd /path/to/mommaur-aur
+git add PKGBUILD .SRCINFO
+git commit -m "Update to 1.1.2"
+git push origin main
+```
+
+### Official `extra` policy assessment
+
+MOMMAUR is an AUR helper/pacman wrapper: it searches the AUR, builds packages, and invokes pacman. Arch's current policy states that pacman wrappers are never permitted in the official repositories; other AUR helpers require a proposal to `arch-dev-public` and respect maintainer objections. Popularity thresholds and maintainer sponsorship are community/policy considerations, not something this repository can self-certify. Therefore AUR readiness does **not** imply acceptance into `extra`, and no official-repository status is claimed. The legitimate route is AUR publication and community testing first, followed by an `arch-dev-public` proposal if the maintainers consider it appropriate.
 
 ## Lavender Dream renderer
 
@@ -85,7 +117,7 @@ The updater uses `sakezinhaa/mommaur` by default; set `MOMMAUR_REPO=owner/reposi
 
 ## Build and release
 
-`make verify` runs the test suite. `make package` (with `zip` installed) writes `dist/mommaur-linux-x86_64.tar.gz` and `dist/mommaur-source.zip`, each with a `.sha256` file. The source ZIP uses an explicit allowlist and excludes `dist`, caches, `.pyc`, symbolic links, and nested ZIPs. CI is configured for Lua 5.4 and publishes those four artifacts from a semantic tag, e.g. `git tag v1.1.2 && git push origin v1.1.2`. The workflows use the official `sakezinhaa/mommaur` repository and publish releases from semantic tags. The `v1.0.0` build and release workflows completed successfully; the current version is `1.1.2`.
+`make verify` runs the test suite. `make package` (with `zip` installed) writes `dist/mommaur-linux-x86_64.tar.gz` and `dist/mommaur-source.zip`, each with a `.sha256` file. The source ZIP uses an explicit allowlist and excludes `dist`, caches, `.pyc`, symbolic links, and nested ZIPs. CI includes an Ubuntu Lua 5.4 job and an Arch Linux package job; third-party actions are pinned to immutable commit SHAs. Release artifacts are published only from semantic tags that exactly match `src/config.lua` version, e.g. `git tag v1.1.2 && git push origin v1.1.2`. The workflows use the official `sakezinhaa/mommaur` repository. The public `v1.0.0` release exists; `v1.1.0` and `v1.1.1` tags do not have published releases. The current version is `1.1.2`.
 
 ## Validation and limitations
 

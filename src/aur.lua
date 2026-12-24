@@ -1,5 +1,5 @@
 local util=require("util"); local M={}
-local json_decode=require("json").decode
+local json=require("json"); local json_decode=json.decode
 local package_rules=require("packages")
 M.decode=json_decode
 function M.search(query,by)
@@ -37,6 +37,6 @@ function M.parse_index(data)
 end
 function M.filter(list,kind)
  local terms=kind=="Anime" and {"anime","manga","ani-cli","goanime","animdl","nyaa","crunchyroll"} or {"stream","mpv","yt-dlp","youtube","twitch","player","video","media","vlc"}
- local out={}; for _,p in ipairs(list or {}) do local hay=((p.Name or "").." "..(p.Description or "")):lower(); for _,term in ipairs(terms) do if hay:find(term,1,true) then out[#out+1]=p; break end end end; return out
+ local out={}; for _,p in ipairs(list or {}) do local hay=(tostring(p.Name or "").." "..tostring(p.Description or "")):lower(); for _,term in ipairs(terms) do if hay:find(term,1,true) then out[#out+1]=p; break end end end; return out
 end
 return M

@@ -51,15 +51,15 @@ function M.validate_archive(path)
  return true
 end
 local function safe_tree_path(path)
- if type(path)~="string" or path=="" or path:sub(1,1)=="/" or path:find("//",1,true) then return false end
+ if type(path)~="string" or path=="" or path:sub(1,1)=="/" or path:find("//",1,true) or path:find("[%z\1-\31\127]") then return false end
  for part in path:gmatch("[^/]+") do if part=="." or part==".." then return false end end
  return true
 end
 local function tree_entries(path)
- local out,e=u.run("cd "..u.quote(path).." && find . -mindepth 1 -printf '%y %P\\n'")
+ local out,e=u.run("cd "..u.quote(path).." && find . -mindepth 1 -printf '%y %P\\0'")
  if not out then return nil,e end
  local entries={}
- for raw in (out.."\n"):gmatch("(.-)\n") do
+ for raw in (out.."\0"):gmatch("(.-)\0") do
   if raw~="" then
    local kind,rel=raw:match("^(.) (.*)$"); local normalized=kind=="f" and "F" or (kind=="d" and "D" or nil)
    if not normalized or not safe_tree_path(rel) or entries[rel] then return nil,"unsafe or duplicate installed path: "..tostring(rel) end
@@ -82,8 +82,32 @@ function M.swap(root,stage)
  local preserve,preserve_err=check_preserve_tree(root,stage); if not preserve then return nil,preserve_err end
  local parent=root:match("^(.*)/[^/]+$"); if not parent or parent=="" then parent="/" end
  local tmp=parent.."/.mommaur-update-"..tostring(os.time()).."-"..tostring(math.random(100000,999999)); local backup=tmp..".old"
- local cmd="set -eu; test -d "..u.quote(parent).."; test ! -L "..u.quote(root).."; if [ -e "..u.quote(root).." ]; then test -d "..u.quote(root).."; test ! -L "..u.quote(root.."/.mommaur-managed").."; test -f "..u.quote(root.."/.mommaur-managed").."; grep -q '^MOMMAUR ' "..u.quote(root.."/.mommaur-managed").."; fi; test -d "..u.quote(stage).."; test ! -L "..u.quote(stage).."; test -f "..u.quote(stage.."/main.lua").."; test ! -L "..u.quote(stage.."/.mommaur-managed").."; test -f "..u.quote(stage.."/.mommaur-managed").."; grep -q '^MOMMAUR ' "..u.quote(stage.."/.mommaur-managed").."; test -x "..u.quote(stage.."/bin/mommaur").."; test ! -e "..u.quote(tmp).."; test ! -L "..u.quote(tmp).."; test ! -e "..u.quote(backup).."; test ! -L "..u.quote(backup).."; mv "..u.quote(stage).." "..u.quote(tmp).."; if [ -e "..u.quote(root).." ]; then if ! mv "..u.quote(root).." "..u.quote(backup).."; then rm -rf "..u.quote(tmp).."; exit 1; fi; fi; if mv "..u.quote(tmp).." "..u.quote(root).."; then rm -rf "..u.quote(backup).." || true; else [ ! -e "..u.quote(backup).." ] || mv "..u.quote(backup).." "..u.quote(root).."; rm -rf "..u.quote(tmp).."; exit 1; fi"
- local out,e=u.run(cmd); if not out then os.execute("rm -rf "..u.quote(tmp)); return nil,e end; return true
+ local q=u.quote
+ local lines={
+  "set -eu",
+  "test -d "..q(parent),
+  "test ! -L "..q(root),
+  "if [ -e "..q(root).." ]; then test -d "..q(root).."; test -f "..q(root.."/.mommaur-managed").."; test ! -L "..q(root.."/.mommaur-managed").."; grep -q '^MOMMAUR ' "..q(root.."/.mommaur-managed").."; fi",
+  "test -d "..q(stage).."; test ! -L "..q(stage).."; test -f "..q(stage.."/main.lua").."; test ! -L "..q(stage.."/.mommaur-managed").."; test -f "..q(stage.."/.mommaur-managed").."; grep -q '^MOMMAUR ' "..q(stage.."/.mommaur-managed").."; test -x "..q(stage.."/bin/mommaur"),
+  "test ! -e "..q(tmp).."; test ! -L "..q(tmp).."; test ! -e "..q(backup).."; test ! -L "..q(backup),
+  "old_moved=0; new_moved=0",
+  "restore() {",
+  " status=$?; trap - EXIT HUP INT TERM; set +e",
+  " if [ \"$new_moved\" -eq 1 ] && { [ -e "..q(root).." ] || [ -L "..q(root).." ]; }; then rm -rf "..q(root).."; fi",
+  " if [ \"$old_moved\" -eq 1 ] && [ -e "..q(backup).." ]; then mv "..q(backup).." "..q(root).."; fi",
+  " if [ -e "..q(tmp).." ] || [ -L "..q(tmp).." ]; then rm -rf "..q(tmp).."; fi",
+  " exit \"$status\"",
+  "}",
+  "trap restore EXIT",
+  "trap 'exit 1' HUP INT TERM",
+  "mv "..q(stage).." "..q(tmp),
+  "if [ -e "..q(root).." ]; then old_moved=1; mv "..q(root).." "..q(backup).."; fi",
+  "new_moved=1; mv "..q(tmp).." "..q(root),
+  "if ! "..q(root.."/bin/mommaur").." --version >/dev/null 2>&1; then exit 1; fi",
+  "trap - EXIT HUP INT TERM",
+  "rm -rf "..q(backup).." || true",
+ }
+ local out,e=u.run(table.concat(lines,"\n")); if not out then return nil,e end; return true
 end
 function M.apply(root,asset_url,checksum_url,asset_name)
  asset_name=asset_name or tostring(asset_url):match("([^/]+)$") or ""
@@ -102,7 +126,7 @@ function M.apply(root,asset_url,checksum_url,asset_name)
  local ok,se=M.swap(root,stage); cleanup(); if not ok then return nil,"atomic update failed: "..tostring(se) end; return true
 end
 local function safe_manifest_path(path)
- if type(path)~="string" or path=="" or path:sub(1,1)=="/" or path:find("//",1,true) then return false end
+ if type(path)~="string" or path=="" or path:sub(1,1)=="/" or path:find("//",1,true) or path:find("[%z\1-\31\127]") then return false end
  for part in path:gmatch("[^/]+") do if part=="." or part==".." then return false end end
  return true
 end
@@ -123,9 +147,9 @@ local function verify_manifest(root)
   end
  end
  if count==0 then return nil,"legacy installation has no file manifest; refusing removal" end
- local out,e=u.run("cd "..u.quote(root).." && find . -mindepth 1 ! -path './.mommaur-managed' -printf '%y %P\\n'")
+ local out,e=u.run("cd "..u.quote(root).." && find . -mindepth 1 ! -path './.mommaur-managed' -printf '%y %P\\0'")
  if not out then return nil,e end
- for raw in (out.."\n"):gmatch("(.-)\n") do
+ for raw in (out.."\0"):gmatch("(.-)\0") do
   if raw~="" then
    local kind,path=raw:match("^(.) (.*)$"); local expected=kind=="f" and "F" or (kind=="d" and "D" or nil)
    if not expected or not safe_manifest_path(path) or allowed[path]~=expected then return nil,"unrecognized or unsafe installed path: "..tostring(path) end

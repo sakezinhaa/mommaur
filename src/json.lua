@@ -62,5 +62,5 @@ function M.decode(text)
  end
  local ok,value=pcall(parse,0); if not ok then return nil,value end; ws(); if i<=n then return nil,"trailing data at byte "..i end; return value
 end
-M.null=setmetatable({}, {__tostring=function()return "null" end})
+M.null=setmetatable({}, {__tostring=function()return "" end})
 return M

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise AUR install commands with isolated makepkg/sudo/pacman fixtures."""
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -99,7 +100,16 @@ def main() -> None:
                                          check=True, capture_output=True, text=True).stdout.strip()
         package_command = "mommaur_sudo() { \"$@\"; }; " + package_command
         assert package_command.count("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U") == 1
-        assert package_command.index("makepkg --packagelist") < package_command.index("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U")
+        assert "makepkg --packagelist" in initial_build_command
+        assert "makepkg --packagelist" not in package_command
+        assert ".mommaur-packages" in package_command
+        assert "Refusing an unsafe or foreign package file" in package_command
+        stale = build / "stale.pkg.tar.zst"
+        stale.write_text("old package", encoding="utf-8")
+        rejected = subprocess.run(["sh", "-c", initial_build_command], env=env,
+                                  capture_output=True, text=True)
+        assert rejected.returncode != 0, "pre-existing package artifacts must be refused"
+        stale.unlink()
         built = subprocess.run(["sh", "-c", initial_build_command], env=env,
                                capture_output=True, text=True)
         assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
@@ -111,8 +121,26 @@ def main() -> None:
         assert str(missing) not in commands
         assert not list(tmpdir.iterdir()), "temporary makepkg config was not cleaned"
 
+        # The install receipt must not authorize out-of-tree or linked files.
+        receipt = build / ".mommaur-packages"
+        valid_receipt = receipt.read_text(encoding="utf-8")
+        outside = root / "outside.pkg.tar.zst"
+        outside.write_text("foreign", encoding="utf-8")
+        log.unlink()
+        receipt.write_text(str(outside) + "\n", encoding="utf-8")
+        rejected = subprocess.run(["sh", "-c", package_command], env=env, capture_output=True, text=True)
+        assert rejected.returncode != 0 and "unsafe or foreign" in rejected.stderr
+        assert not log.exists() or "pacman" not in log.read_text(encoding="utf-8")
+        linked = build / "linked.pkg.tar.zst"
+        linked.symlink_to(first)
+        receipt.write_text(str(linked) + "\n", encoding="utf-8")
+        rejected = subprocess.run(["sh", "-c", package_command], env=env, capture_output=True, text=True)
+        assert rejected.returncode != 0 and "unsafe or foreign" in rejected.stderr
+        linked.unlink()
+        receipt.write_text(valid_receipt, encoding="utf-8")
+
         # A list containing only files which were not produced must fail closed.
-        first.unlink(); second.unlink(); log.unlink()
+        first.unlink(); second.unlink(); log.unlink(missing_ok=True)
         env["FAKE_MODE"] = "empty"
         built = subprocess.run(["sh", "-c", initial_build_command], env=env,
                                capture_output=True, text=True)
@@ -130,6 +158,8 @@ def main() -> None:
             "package.path='./src/?.lua;'..package.path; "
             "local d=assert(require('installer').dependencies('demo')); "
             "assert(#d==3 and d[1]=='foo' and d[2]=='bar' and d[3]=='baz'); "
+            "local specs=assert(require('installer').dependencies('demo',true)); "
+            "assert(specs[1]=='foo>=1.0' and specs[2]=='bar' and specs[3]=='baz'); "
             "print(table.concat(d,','))"
         )
         deps = subprocess.run([LUA, "-e", deps_code], cwd=ROOT, env=env,
@@ -144,6 +174,10 @@ def main() -> None:
                                   check=True, capture_output=True, text=True).stdout.strip()
         assert "pacman -S" in raw_deps and "sudo" not in raw_deps
         assert subprocess.run(["sh", "-n", "-c", raw_deps]).returncode == 0
+        injected_deps = subprocess.run([LUA, "-e",
+            "package.path='./src/?.lua;'..package.path; local ok,err=require('installer').command('install-deps','demo',{'foo>=1.0;id'},true); assert(not ok and err)"],
+            cwd=ROOT, env=env, capture_output=True, text=True)
+        assert injected_deps.returncode == 0, injected_deps.stderr
 
         build_code = (
             "package.path='./src/?.lua;'..package.path; "
@@ -237,7 +271,7 @@ assert(#require('history').list()>0,'missing install history'); print('STATE_FLO
         assert "STATE_FLOW_OK" in state_result.stdout
         state_commands = state_log.read_text(encoding="utf-8")
         state_history = (state_data / "mommaur" / "history.log").read_text(encoding="utf-8").rstrip("\n")
-        assert "<foo> <bar> <baz>" in state_commands and "<-U>" in state_commands, (state_commands, state_history, state_result.stdout, state_result.stderr)
+        assert "<foo>=1.0> <bar> <baz>" in state_commands and "<-U>" in state_commands, (state_commands, state_history, state_result.stdout, state_result.stderr)
         assert "secret" not in state_result.stdout and "secret" not in state_result.stderr and "secret" not in state_commands
         assert not list((root / "state-jobs").glob("*.password"))
         assert len(state_history.split("\t")) == 5 and "\tsuccess\t" in state_history
@@ -293,6 +327,20 @@ assert(#require('history').list()>0,'missing install history'); print('STATE_FLO
         assert actual_total == str(archive.stat().st_size), (actual_total, archive.stat().st_size, result.stdout, result.stderr)
         assert "pkgname=demo" in result.stdout
         assert not (root / "git-called").exists(), "valid archive must not use the git fallback"
+        assert "tar -tvzf" in prepare_command and "104857600" in prepare_command
+
+        unsafe_archive = root / "unsafe-source.tar.gz"
+        with tarfile.open(unsafe_archive, "w:gz") as tar:
+            payload = b"bad"
+            info = tarfile.TarInfo("demo/../escape")
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+        prepare_env["FAKE_ARCHIVE"] = str(unsafe_archive)
+        rejected = run_prepare()
+        assert rejected.returncode != 0, "unsafe archive paths must fail closed"
+        assert not (root / "escape").exists() and not (prepare_data / "escape").exists()
+        prepare_env["FAKE_ARCHIVE"] = str(archive)
+        (root / "git-called").unlink(missing_ok=True)
 
         victim = root / "progress-victim"
         victim.write_text("do not overwrite", encoding="utf-8")

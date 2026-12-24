@@ -15,6 +15,18 @@ if "$LUA" -e 'assert(_VERSION == "Lua 5.4" or _VERSION == "Lua 5.5")' >/dev/null
   PREFIX="$TEST_PREFIX" "$ROOT/scripts/install-local.sh" >/dev/null
   PREFIX="$TEST_PREFIX" "$ROOT/scripts/install-local.sh" >/dev/null
   "$TEST_PREFIX/bin/mommaur" --version | grep -F 'mommaur ' >/dev/null
+  REAL_LUA=$(command -v "$LUA")
+  FAKEBIN="$TEST_PREFIX/fakebin"; mkdir "$FAKEBIN"
+  cat > "$FAKEBIN/lua" <<EOF
+#!/bin/sh
+case " \${*} " in *" --version "*) exit 77;; esac
+exec "$REAL_LUA" "\$@"
+EOF
+  chmod +x "$FAKEBIN/lua"
+  if PATH="$FAKEBIN:$PATH" PREFIX="$TEST_PREFIX" "$ROOT/scripts/install-local.sh" >/dev/null 2>&1; then echo 'installer accepted a failing launcher smoke test' >&2; exit 1; fi
+  test -x "$TEST_PREFIX/opt/mommaur/bin/mommaur" && test -L "$TEST_PREFIX/bin/mommaur"
+  "$TEST_PREFIX/bin/mommaur" --version | grep -F 'mommaur ' >/dev/null
+  if find "$TEST_PREFIX/opt" "$TEST_PREFIX/bin" \( -name '*.new.*' -o -name '*.old.*' -o -name '.mommaur.*' \) -print | grep -q .; then echo 'installer left transaction files after rollback' >&2; exit 1; fi
   printf 'keep config\n' > "$TEST_PREFIX/opt/mommaur/user.conf"
   if printf 'y\n' | PREFIX="$TEST_PREFIX" "$ROOT/scripts/uninstall-local.sh" >/dev/null 2>&1; then echo 'uninstaller removed an unlisted file' >&2; exit 1; fi
   test "$(cat "$TEST_PREFIX/opt/mommaur/user.conf")" = 'keep config' && test -L "$TEST_PREFIX/bin/mommaur"

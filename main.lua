@@ -15,7 +15,9 @@ if args[1] == "--update" then return require("updater").check(true) end
 if args[1] == "--uninstall" then return require("updater").uninstall() end
 -- If sudo was used only to start the UI, hand it back to the invoking user.
 -- The TUI and every PKGBUILD operation must run without elevated privileges.
-if os.execute("test \"$(id -u)\" -eq 0") == true then
+local uid_probe=require("util").run("id -u")
+if not uid_probe then io.stderr:write("MOMMAUR could not determine the invoking UID; refusing to continue.\n"); os.exit(1) end
+if require("util").trim(uid_probe)=="0" then
   local user=os.getenv("SUDO_USER")
   if user and user~="" and user~="root" then
     local u=require("util"); local argv={"sudo","-u",user,"--","env","-u","SUDO_USER","-u","EUID","-u","UID","lua",source}
