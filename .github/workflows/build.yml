@@ -18,6 +18,9 @@ jobs:
           luaVersion: '5.4'
       - name: Provide makepkg config for isolated integration tests
         run: |
+          command -v mktemp
+          ls -l "$(command -v mktemp)"
+          mktemp --version | head -n 1
           if [ ! -f /etc/makepkg.conf ]; then
             sudo install -m 644 /dev/null /etc/makepkg.conf
           fi
