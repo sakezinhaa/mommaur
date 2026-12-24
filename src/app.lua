@@ -102,6 +102,29 @@ function App:render()
  self.renderer:draw(self)
 end
 function App:ask(message) self.notice=message; self:render(); termmod:leave(); io.write("\n"..message.." "); local x=io.read("*l"); local ok=termmod:enter(); if not ok then return nil end; return x end
+function App:finish_privileged(item,result)
+ local ok,msg=installer.finish(item.action,item.name,result); self.review=nil
+ self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180)
+ self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=item.name,until_at=u.monotonic()+1.1,known=false,current=0,total=0}
+ if item.action=="install" then
+  if ok and self.install_queue and #self.install_queue>0 then
+   local nextname=table.remove(self.install_queue,1); self.confirm={action="prepare",name=nextname}; self.notice="Next selected package: inspect "..nextname.."? Y/N"
+  else self.install_queue=nil end
+ end
+ if ok and (item.action=="remove" or item.action=="remove-many") then self.selected={}; if self.tab==5 then self:loadtab() end end
+ if ok and self.tab==6 and item.action~="prepare" then self:loadtab() end
+ if item.action=="clean-cache" then self:loadtab() end
+end
+function App:run_privileged(item,cmd)
+ if not self.terminal then self.notice="Interactive terminal required for privileged operations"; return true end
+ self.terminal:leave()
+ local called,result=pcall(installer.run_privileged,item.action,item.name,cmd)
+ if not called then result={code=1,stdout="",stderr=tostring(result)} end
+ local entered,enter_err=self.terminal:enter()
+ if not entered then self.notice=tr(C.language,"tty_error")..tostring(enter_err) end
+ self:finish_privileged(item,result)
+ return true
+end
 function App:action(key,meta)
  if key=="MODIFIED" and meta then
   if meta.ctrl and not meta.shift and (meta.key=="q" or meta.key=="Q") then key="QUIT"
@@ -117,13 +140,13 @@ function App:action(key,meta)
   elseif key=="ESC" or key=="n" or key=="N" then self.notice=tr(C.language,"cancelled"); self.confirm=nil; self.review=nil; self.install_queue=nil
   elseif key=="y" or key=="Y" or key=="s" or key=="S" then
    local item=self.confirm; self.confirm=nil
-   if item.action=="install" or item.action=="remove" or item.action=="remove-many" or item.action=="clean-cache" then
-    self.terminal:leave(); local sudo=os.execute("sudo -v"); local entered,enter_err=self.terminal:enter()
-    if not entered then self.notice=tr(C.language,"tty_error")..tostring(enter_err); return true end
-    if sudo~=true and sudo~=0 then self.notice=tr(C.language,"privilege_error"); return true end
-   end
    local cmd,err=installer.command(item.action,item.name)
-   if not cmd then self.notice=tostring(err) else local job_opts={label=item.action.." "..item.name}; if item.action=="prepare" then job_opts.max_output=installer.review_max_output end; local id,e=self.jobs:start(cmd,job_opts); if id then self.activejob={id=id,action=item.action,name=item.name,started_at=u.monotonic()}; if item.action=="prepare" then self.activejob.total_path=installer.progress_paths(item.name); self.activejob.archive_path=installer.archive_path(item.name) end; self.notice=item.action.." "..item.name.." started" else self.notice=tostring(e) end end
+   if not cmd then self.notice=tostring(err)
+   elseif item.action~="prepare" then self:run_privileged(item,cmd)
+   else
+    local job_opts={label=item.action.." "..item.name,max_output=installer.review_max_output}; local id,e=self.jobs:start(cmd,job_opts)
+    if id then self.activejob={id=id,action=item.action,name=item.name,started_at=u.monotonic(),total_path=installer.progress_paths(item.name),archive_path=installer.archive_path(item.name)}; self.notice=item.action.." "..item.name.." started" else self.notice=tostring(e) end
+   end
   end; return true
  end
  if self.activejob and (key=="c" or key=="C") then self.jobs:cancel(self.activejob.id); self.notice="Cancellation requested"; return true end

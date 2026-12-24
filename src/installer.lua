@@ -42,6 +42,14 @@ function M.command(action,name)
  elseif action=="remove" then return "sudo -n pacman -Rns --noconfirm -- "..u.quote(name) end
  return nil,"unsupported operation"
 end
+function M.run_privileged(action,name,cmd)
+ local allowed={install=true,remove=true,["remove-many"]=true,["clean-cache"]=true}
+ if not allowed[action] then return {code=1,stdout="",stderr="unsupported privileged operation"} end
+ if not cmd then local err; cmd,err=M.command(action,name); if not cmd then return {code=1,stdout="",stderr=tostring(err)} end end
+ local auth=os.execute("sudo -v"); if auth~=true and auth~=0 then return {code=1,stdout="",stderr="sudo authentication failed; operation cancelled"} end
+ local output,ok,code=u.run_live(cmd)
+ return {code=ok and 0 or (code or 1),stdout=output or "",stderr=""}
+end
 function M.finish(action,name,result)
  local ok=result~=nil and result.code==0; local stdout=result and result.stdout or ""; local stderr=result and result.stderr or ""
  if action~="prepare" then h.add(action,name,ok and "success" or "failed",ok and stdout or ((stderr~="" and stderr or "operation failed").." "..tostring(result and result.code or "unknown"))) end

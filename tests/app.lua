@@ -27,6 +27,16 @@ assert(app:action("n")); assert(app.confirm==nil)
 local select_key=assert(input.modified("[32;6u")); assert(app:action("MODIFIED",select_key)); assert(app.selected.demo)
 local install_key=assert(input.modified("[13;8u")); assert(app:action("MODIFIED",install_key)); assert(app.install_queue and app.confirm.name=="demo")
 local installer=require("installer")
+local old_run,old_finish,old_terminal=installer.run_privileged,installer.finish,app.terminal
+local routed,leaves,enters
+installer.run_privileged=function(action,name) routed=action..":"..name; return {code=0,stdout="ok",stderr=""} end
+installer.finish=function() return true,"ok" end
+app.terminal={leave=function() leaves=(leaves or 0)+1 end,enter=function() enters=(enters or 0)+1; return true end}
+app.confirm={action="install",name="demo"}; app.review=nil; app.install_queue=nil; app.tab=2
+assert(app:action("y")); assert(routed=="install:demo" and leaves==1 and enters==1,"privileged actions must use the foreground TTY path")
+installer.run_privileged,installer.finish,app.terminal=old_run,old_finish,old_terminal
+app.confirm=nil; app.completed_operation=nil
+local unsupported=installer.run_privileged("prepare","safe-name"); assert(unsupported.code~=0 and unsupported.stderr:find("unsupported",1,true))
 assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
 local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
 assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
