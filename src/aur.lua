@@ -15,7 +15,7 @@ M.index_max_output=16*1024*1024
 -- index is the complete, bounded alternative for the unfiltered Home tab.
 function M.index_command(url)
  if type(url)~="string" or url=="" then return nil,"AUR package index URL is required" end
- return "if tmp=$(mktemp \"${TMPDIR:-/tmp}/mommaur-aur.XXXXXXXX\"); then trap 'rm -f \"$tmp\"' EXIT HUP INT TERM; curl -fsSL --connect-timeout 8 --max-time 60 --proto '=https' --tlsv1.2 "..util.quote(url).." -o \"$tmp\" && gzip -dc \"$tmp\"; rc=$?; rm -f \"$tmp\"; test \"$rc\" -eq 0; else false; fi"
+ return "if tmp=$(mktemp -p \"${TMPDIR:-/tmp}\" \"mommaur-aur.XXXXXXXX\"); then trap 'rm -f \"$tmp\"' EXIT HUP INT TERM; curl -fsSL --connect-timeout 8 --max-time 60 --proto '=https' --tlsv1.2 "..util.quote(url).." -o \"$tmp\" && gzip -dc \"$tmp\"; rc=$?; rm -f \"$tmp\"; test \"$rc\" -eq 0; else false; fi"
 end
 function M.parse_index(data)
  if type(data)~="string" or data=="" then return nil,"AUR package index is empty" end

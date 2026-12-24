@@ -87,7 +87,7 @@ function M.swap(root,stage)
 end
 function M.apply(root,asset_url,checksum_url,asset_name)
  asset_name=asset_name or tostring(asset_url):match("([^/]+)$") or ""
- local temp,te=u.run("mktemp -d \"${TMPDIR:-/tmp}/mommaur-update.XXXXXXXX\""); if not temp then return nil,"cannot create private update directory: "..tostring(te) end
+ local temp,te=u.run("mktemp -d -p \"${TMPDIR:-/tmp}\" \"mommaur-update.XXXXXXXX\""); if not temp then return nil,"cannot create private update directory: "..tostring(te) end
  local dir=u.trim(temp); local function cleanup() if dir~="" and dir~="/" and dir:sub(1,1)=="/" then os.execute("rm -rf "..u.quote(dir)) end end
  if not dir:match("^/.+") then return nil,"mktemp returned an unsafe path" end
  local archive=dir.."/release.tar.gz"; local sums=dir.."/release.sha256"

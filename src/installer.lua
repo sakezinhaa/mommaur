@@ -26,7 +26,7 @@ end
 local function build_command(dir)
  local q=u.quote
  return table.concat({
-  "work_dir=; test \"$(id -u)\" -ne 0 && test -f "..q(dir.."/PKGBUILD").." && test ! -L "..q(dir.."/PKGBUILD").." && cd "..q(dir).." && work_dir=$(mktemp -d \"${TMPDIR:-/tmp}/mommaur-build.XXXXXXXX\") && [ -n \"$work_dir\" ] && [ \"$work_dir\" != \"/\" ] && [ -d \"$work_dir\" ] && [ ! -L \"$work_dir\" ] && trap 'rm -rf \"$work_dir\"' EXIT HUP INT TERM && cp "..q("/etc/makepkg.conf").." \"$work_dir/makepkg.conf\" && makepkg --config \"$work_dir/makepkg.conf\" --nodeps --noconfirm",
+  "work_dir=; test \"$(id -u)\" -ne 0 && test -f "..q(dir.."/PKGBUILD").." && test ! -L "..q(dir.."/PKGBUILD").." && cd "..q(dir).." && work_dir=$(mktemp -d -p \"${TMPDIR:-/tmp}\" \"mommaur-build.XXXXXXXX\") && [ -n \"$work_dir\" ] && [ \"$work_dir\" != \"/\" ] && [ -d \"$work_dir\" ] && [ ! -L \"$work_dir\" ] && trap 'rm -rf \"$work_dir\"' EXIT HUP INT TERM && cp "..q("/etc/makepkg.conf").." \"$work_dir/makepkg.conf\" && makepkg --config \"$work_dir/makepkg.conf\" --nodeps --noconfirm",
   "rc=$?;",
   "if [ -n \"$work_dir\" ]; then rm -rf \"$work_dir\"; fi;",
   "test \"$rc\" -eq 0"
@@ -36,7 +36,7 @@ end
 local function package_command(dir)
  local q=u.quote
  return table.concat({
-  "work_dir=; test \"$(id -u)\" -ne 0 && test -f "..q(dir.."/PKGBUILD").." && test ! -L "..q(dir.."/PKGBUILD").." && cd "..q(dir).." && work_dir=$(mktemp -d \"${TMPDIR:-/tmp}/mommaur-package.XXXXXXXX\") && [ -n \"$work_dir\" ] && [ \"$work_dir\" != \"/\" ] && [ -d \"$work_dir\" ] && [ ! -L \"$work_dir\" ] && trap 'rm -rf \"$work_dir\"' EXIT HUP INT TERM",
+  "work_dir=; test \"$(id -u)\" -ne 0 && test -f "..q(dir.."/PKGBUILD").." && test ! -L "..q(dir.."/PKGBUILD").." && cd "..q(dir).." && work_dir=$(mktemp -d -p \"${TMPDIR:-/tmp}\" \"mommaur-package.XXXXXXXX\") && [ -n \"$work_dir\" ] && [ \"$work_dir\" != \"/\" ] && [ -d \"$work_dir\" ] && [ ! -L \"$work_dir\" ] && trap 'rm -rf \"$work_dir\"' EXIT HUP INT TERM",
   "rc=$?; package_list=;",
   "if [ \"$rc\" -eq 0 ]; then package_list=$(makepkg --packagelist); rc=$?; fi;",
   "if [ \"$rc\" -eq 0 ]; then printf '%s\\n' \"$package_list\" > \"$work_dir/packages\"; rc=$?; fi;",

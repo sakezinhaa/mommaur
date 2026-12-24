@@ -109,9 +109,7 @@ def main() -> None:
         assert "sudo" not in commands
         assert str(first) in commands and str(second) in commands
         assert str(missing) not in commands
-        leftovers = list(tmpdir.iterdir())
-        details = [(p.name, p.is_dir(), p.stat().st_size) for p in leftovers]
-        assert not leftovers, f"temporary makepkg config was not cleaned: {details}; build stdout={built.stdout!r}, build stderr={built.stderr!r}, package stdout={result.stdout!r}, package stderr={result.stderr!r}, PATH={env['PATH']!r}"
+        assert not list(tmpdir.iterdir()), "temporary makepkg config was not cleaned"
 
         # A list containing only files which were not produced must fail closed.
         first.unlink(); second.unlink(); log.unlink()

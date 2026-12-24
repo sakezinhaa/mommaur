@@ -4,7 +4,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT/scripts/install-safety.sh"
 VERSION=$(sed -n 's/.*version="\([^"]*\)".*/\1/p' "$ROOT/src/config.lua" | head -n1)
 [ -n "$VERSION" ] || { echo 'Could not read version' >&2; exit 1; }
-OUT=${1:-"$ROOT/dist"}; mkdir -p "$OUT"; OUT=$(CDPATH= cd -- "$OUT" && pwd); TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+OUT=${1:-"$ROOT/dist"}; mkdir -p "$OUT"; OUT=$(CDPATH= cd -- "$OUT" && pwd); TMP=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-package.XXXXXXXX"); trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 for tool in zip tar sha256sum find awk sort grep; do command -v "$tool" >/dev/null 2>&1 || { echo "Missing packaging dependency: $tool" >&2; exit 1; }; done
 # The previous build mislabeled an unvalidated ARM bundle; never leave it in
 # the release output directory when producing the current x86_64-only artifact.

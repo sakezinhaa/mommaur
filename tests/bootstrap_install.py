@@ -36,7 +36,7 @@ def make_fixture(base: pathlib.Path):
         tar.add(stage, arcname="mommaur", recursive=True)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     (base / "release.sha256").write_text(f"{digest}  mommaur-linux-x86_64.tar.gz\n")
-    (base / "release.json").write_text(json.dumps({"tag_name": "v1.1.1", "assets": [
+    (base / "release.json").write_text(json.dumps({"tag_name": "v1.1.2", "assets": [
         {"name": "mommaur-linux-x86_64.tar.gz"},
         {"name": "mommaur-linux-x86_64.tar.gz.sha256"},
     ]}))
@@ -98,7 +98,7 @@ esac
 
         owned = base / "owned"
         result = run(owned)
-        assert "SHA-256 verified" in result.stdout and "MOMMAUR 1.1.1 installed successfully" in result.stdout
+        assert "SHA-256 verified" in result.stdout and "MOMMAUR 1.1.2 installed successfully" in result.stdout
         assert "\x1b" not in result.stdout, "non-TTY bootstrap must not emit ANSI control bytes"
         assert (owned / "opt/mommaur/.mommaur-managed").is_file()
         launcher = owned / "bin/mommaur"
@@ -185,8 +185,8 @@ esac
         lua_code = (
             "package.path='./src/?.lua;'..package.path\n"
             "local ok,err=require('updater').apply(os.getenv('UPDATE_ROOT'),"
-            "'https://github.com/test-owner/test-repo/releases/download/v1.1.1/mommaur-linux-x86_64.tar.gz',"
-            "'https://github.com/test-owner/test-repo/releases/download/v1.1.1/mommaur-linux-x86_64.tar.gz.sha256',"
+            "'https://github.com/test-owner/test-repo/releases/download/v1.1.2/mommaur-linux-x86_64.tar.gz',"
+            "'https://github.com/test-owner/test-repo/releases/download/v1.1.2/mommaur-linux-x86_64.tar.gz.sha256',"
             "'mommaur-linux-x86_64.tar.gz')\n"
             "assert(ok,err)\n"
         )

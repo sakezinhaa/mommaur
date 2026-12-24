@@ -1,6 +1,6 @@
 # Maintainer: sakezinhaa
 pkgname=mommaur
-pkgver=1.1.1
+pkgver=1.1.2
 pkgrel=1
 pkgdesc='Animated Lua TUI for searching and managing AUR packages'
 arch=('any')

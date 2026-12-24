@@ -10,7 +10,7 @@ for script in "$ROOT/install.sh" "$ROOT/scripts/package.sh" "$ROOT/scripts/insta
 if "$LUA" -e 'assert(_VERSION == "Lua 5.4" or _VERSION == "Lua 5.5")' >/dev/null 2>&1; then
   LUA_BIN=$(CDPATH= cd -- "$(dirname -- "$(command -v "$LUA" 2>/dev/null || printf '%s' "$LUA")")" && pwd)
   PATH="$LUA_BIN:$PATH"; export PATH
-  TEST_PREFIX=$(mktemp -d "${TMPDIR:-/tmp}/mommaur-install-verify.XXXXXXXX")
+  TEST_PREFIX=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-install-verify.XXXXXXXX")
   trap 'rm -rf "$TEST_PREFIX"' EXIT HUP INT TERM
   PREFIX="$TEST_PREFIX" "$ROOT/scripts/install-local.sh" >/dev/null
   PREFIX="$TEST_PREFIX" "$ROOT/scripts/install-local.sh" >/dev/null

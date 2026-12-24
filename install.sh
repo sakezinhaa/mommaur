@@ -160,7 +160,7 @@ celebrate() {
 banner
 step_start 1 'Initializing secure bootstrap'
 command -v mktemp >/dev/null 2>&1 || fail 'mktemp is required.'
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/mommaur-install.XXXXXXXX") || fail 'Could not create a private temporary directory.'
+TMP=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-install.XXXXXXXX") || fail 'Could not create a private temporary directory.'
 chmod 700 "$TMP" || fail 'Could not secure the temporary directory.'
 DL_PID=; DEST_MOVED=0; NEW_INSTALLED=0; OLD_LINK_MOVED=0; NEW_LINK_INSTALLED=0; COMMITTED=0
 DEST=; OLD=; NEW=; LINK=; OLDLINK=; LINKTMP=

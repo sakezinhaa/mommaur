@@ -2,7 +2,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT/scripts/install-safety.sh"
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/mommaur-safety.XXXXXXXX")
+TMP=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-safety.XXXXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 unknown="$TMP/unknown"; mkdir "$unknown"; printf 'keep\n' >"$unknown/sentinel"
 if mommaur_check_dest "$unknown" 2>/dev/null; then echo 'accepted an unmarked directory' >&2; exit 1; fi
