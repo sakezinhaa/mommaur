@@ -110,7 +110,8 @@ def main() -> None:
         assert str(first) in commands and str(second) in commands
         assert str(missing) not in commands
         leftovers = list(tmpdir.iterdir())
-        assert not leftovers, f"temporary makepkg config was not cleaned: {leftovers}; build stdout={built.stdout!r}, build stderr={built.stderr!r}, package stdout={result.stdout!r}, package stderr={result.stderr!r}, PATH={env['PATH']!r}"
+        details = [(p.name, p.is_dir(), p.stat().st_size) for p in leftovers]
+        assert not leftovers, f"temporary makepkg config was not cleaned: {details}; build stdout={built.stdout!r}, build stderr={built.stderr!r}, package stdout={result.stdout!r}, package stderr={result.stderr!r}, PATH={env['PATH']!r}"
 
         # A list containing only files which were not produced must fail closed.
         first.unlink(); second.unlink(); log.unlink()
