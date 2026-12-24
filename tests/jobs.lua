@@ -22,9 +22,9 @@ local function clean(id)
  repeat local ok=j:cleanup(id); if ok then return true end; os.execute("sleep 0.02") until os.time()>deadline
  error("job process group did not become cleanable")
 end
-local id,pid=assert(j:start("sleep 0.15; printf 'hello-out'; printf 'hello-err' >&2; exit 7")); assert(type(pid)=="number" and pid>1); local running=j:poll(id); assert(running.running and running.pid==pid)
-local done=wait(id,2); assert(done.code==7); assert(done.stdout=="hello-out"); assert(done.stderr=="hello-err"); clean(id)
-local child,cpid=assert(j:start("sleep 0.15 & wait; echo child-finished")); assert(cpid~=pid); local cdone=wait(child,2); assert(cdone.code==0 and cdone.stdout:match("child%-finished")); clean(child)
+local id,pid=assert(j:start("sleep 1; printf 'hello-out'; printf 'hello-err' >&2; exit 7")); assert(type(pid)=="number" and pid>1); local running=j:poll(id); assert(running.running and running.pid==pid,"first job must be running at first poll")
+local done=wait(id,3); assert(done.code==7,"first job exit code"); assert(done.stdout=="hello-out","first job stdout"); assert(done.stderr=="hello-err","first job stderr"); clean(id)
+local child,cpid=assert(j:start("sleep 0.5 & wait; echo child-finished")); assert(cpid~=pid); local cdone=wait(child,3); assert(cdone.code==0 and cdone.stdout:match("child%-finished"),"child job output and exit code"); clean(child)
 local failed=assert(j:start("printf problem >&2; exit 23")); local ferr=wait(failed,2); assert(ferr.code==23 and ferr.stderr=="problem"); clean(failed)
 local a=assert(j:start("sleep 1; echo A")); local b=assert(j:start("sleep 0.4; echo B")); assert(j:active_count()==2,"concurrent jobs must both be active"); assert(wait(b,3).stdout=="B\n"); assert(wait(a,3).stdout=="A\n"); clean(a); clean(b)
 local cancelled,cp=assert(j:start("sleep 10")); assert(j:cancel(cancelled)); local endres=wait(cancelled,2); assert(not endres.running and endres.code~=0); clean(cancelled)
