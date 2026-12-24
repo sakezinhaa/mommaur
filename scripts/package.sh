@@ -6,8 +6,8 @@ VERSION=$(sed -n 's/.*version="\([^"]*\)".*/\1/p' "$ROOT/src/config.lua" | head 
 [ -n "$VERSION" ] || { echo 'Could not read version' >&2; exit 1; }
 PKGVERSION=$(sed -n 's/^pkgver=//p' "$ROOT/packaging/PKGBUILD" | head -n1)
 [ "$PKGVERSION" = "$VERSION" ] || { echo "Version mismatch: src/config.lua=$VERSION packaging/PKGBUILD=$PKGVERSION" >&2; exit 1; }
-TAG=${GITHUB_REF_NAME:-}
-if [ -n "$TAG" ]; then
+if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+  TAG=${GITHUB_REF_NAME:-}
   printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Refusing non-stable or malformed tag: $TAG" >&2; exit 1; }
   [ "$TAG" = "v$VERSION" ] || { echo "Tag $TAG does not match application version $VERSION" >&2; exit 1; }
 fi
