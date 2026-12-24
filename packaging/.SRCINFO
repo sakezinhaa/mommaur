@@ -11,7 +11,7 @@ pkgbase = mommaur
 	depends = base-devel
 	depends = coreutils
 	depends = tar
-	source = mommaur-1.1.2.tar.gz::https://github.com/sakezinhaa/mommaur/archive/be4b6344a3d89f666aae2f256b2e8326c9fe1d8c.tar.gz
-	sha256sums = d8fd1e404956b67b12b579b30ced74112760c70eba085845f3798d265dfdcb54
+	source = mommaur-1.1.2.tar.gz::https://github.com/sakezinhaa/mommaur/archive/2216fd8a830688017c04c439007d23166f7199b7.tar.gz
+	sha256sums = 37ed1242f5660892cca0e8851cf61905b36e424404b5692ace6131f8d76449bc
 
 pkgname = mommaur
