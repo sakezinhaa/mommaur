@@ -130,9 +130,10 @@ function M:poll(id)
   return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out),stderr=read_log(j.err),label=j.label}
  end
  if pid_alive(j.pid) and not process_owned(j.pid,self.uid) then return unsafe_poll(j,"worker process is owned by another UID") end
+ if j.cancel_at and group_alive(j.pgid) and u.monotonic()-j.cancel_at>=(j.grace or 1) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end
  if not pid_alive(j.pid) and group_alive(j.pgid) then
-  j.orphaned_at=j.orphaned_at or u.monotonic(); os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null")
-  if u.monotonic()-j.orphaned_at>(j.grace or 2) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end
+  j.orphaned_at=j.orphaned_at or j.cancel_at or u.monotonic(); os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null")
+  if u.monotonic()-j.orphaned_at>(j.grace or 1) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end
   return {running=true,id=id,pid=j.pid,label=j.label,cancelling=true,stdout=u.read(j.out) or "",stderr=u.read(j.err) or ""}
  end
  if not pid_alive(j.pid) then return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out),stderr=read_log(j.err).."\nworker exited without status",label=j.label,unexpected=true} end
@@ -155,7 +156,7 @@ function M:cancel(id,grace)
  local safe,e=M.inspect_root(self.root,self.uid); if not safe then return nil,"unsafe job directory: "..tostring(e) end
  if not pid_alive(j.pid) then return false,"process already exited" end
  if not process_owned(j.pid,self.uid) then return nil,"refusing to signal a process owned by another UID" end
- os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null"); j.cancel_requested=os.time(); j.grace=grace or 2; return true
+ os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null"); j.cancel_requested=os.time(); j.cancel_at=j.cancel_at or u.monotonic(); j.grace=tonumber(grace) or 1; return true
 end
 function M:cancel_all() for id in pairs(self.jobs) do self:cancel(id) end end
 function M:active_count() local n=0; for _ in pairs(self.jobs) do n=n+1 end; return n end
