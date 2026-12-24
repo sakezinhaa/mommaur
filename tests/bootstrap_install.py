@@ -9,6 +9,7 @@ import pty
 import re
 import select
 import signal
+import shlex
 import shutil
 import struct
 import subprocess
@@ -192,6 +193,7 @@ esac
         child = env.copy()
         child["UPDATE_ROOT"] = str(update_root)
         lua_bin = os.environ.get("LUA") or shutil.which("lua") or "lua"
+        real_lua = shutil.which(lua_bin) or lua_bin
         default_env = env.copy()
         default_env.pop("MOMMAUR_REPO", None)
         default_config = subprocess.run([lua_bin, "-e", "package.path='./src/?.lua;'..package.path; assert(require('config').repo == 'sakezinhaa/mommaur')"], cwd=ROOT, env=default_env,
@@ -254,7 +256,7 @@ esac
         old_main = (rollback_prefix / "opt/mommaur/main.lua").read_bytes()
         old_launcher = os.readlink(rollback_prefix / "bin/mommaur")
         fake_lua = fakebin / "lua"
-        fake_lua.write_text("#!/bin/sh\ncase \"$*\" in *--version*) exit 77;; esac\nexec /usr/bin/lua \"$@\"\n")
+        fake_lua.write_text("#!/bin/sh\ncase \"$*\" in *--version*) exit 77;; esac\nexec " + shlex.quote(real_lua) + " \"$@\"\n")
         fake_lua.chmod(0o755)
         failed = run(rollback_prefix, success=False)
         assert "rollback is in progress" in failed.stderr
