@@ -1,0 +1,26 @@
+package.path="./src/?.lua;"..package.path
+local input=require("input")
+local modified=assert(input.modified("[97;6u")); assert(modified.key=="a" and modified.ctrl and modified.shift and not modified.alt)
+local tab=assert(input.modified("[9;8u")); assert(tab.key=="TAB" and tab.ctrl and tab.shift and tab.alt)
+local app=require("app").new()
+app.tab=5; app.rows={{Name="demo"}}; app.idx=1; app.selected.demo=true
+assert(app:action("MODIFIED",tab)); assert(app.confirm and app.confirm.action=="remove-many" and app.confirm.name=="demo")
+app.confirm=nil; app.selected.demo=nil; app.tab=2
+app.loaded_tab=app.tab
+local first_tab=app.tab; assert(app:action("d")); assert(app.tab~=first_tab and app.transition_kind=="tab")
+app.tab=2; app.rows={{Name="demo"}}; app.idx=1
+app.searchmode=true; app.query="aλ"; assert(app:action("BACKSPACE")); assert(app.query=="a","UTF-8 search backspace must remove one character"); app:action("ESC")
+app.rows={{Name="demo"}}; app.idx=1
+assert(app:action("ENTER")); assert(app.confirm.action=="prepare" and app.confirm.name=="demo")
+assert(app:action("n")); assert(app.confirm==nil)
+local select_key=assert(input.modified("[32;6u")); assert(app:action("MODIFIED",select_key)); assert(app.selected.demo)
+local install_key=assert(input.modified("[13;8u")); assert(app:action("MODIFIED",install_key)); assert(app.install_queue and app.confirm.name=="demo")
+local installer=require("installer")
+assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
+local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
+assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
+local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); os.remove(archive); os.remove(total); app.activejob=nil
+local build=assert(installer.command("install","safe-name")); assert(build:find("makepkg",1,true) and build:find("sudo -n pacman -U",1,true) and build:find('id -u',1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
+local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))
+assert(not installer.command("remove-many","one;rm"))
+print("Application and installer flow tests passed")

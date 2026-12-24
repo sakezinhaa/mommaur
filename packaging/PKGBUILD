@@ -1,0 +1,24 @@
+# Maintainer: sakezinhaa
+pkgname=mommaur
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Animated Lua TUI for searching and managing AUR packages'
+arch=('any')
+_repo=${MOMMAUR_REPO:-sakezinhaa/mommaur}
+_sha256=${MOMMAUR_SOURCE_SHA256:-}
+[[ $_repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo 'MOMMAUR_REPO must use owner/repository format.' >&2; exit 1; }
+[[ $_sha256 =~ ^[A-Fa-f0-9]{64}$ ]] || { echo 'Set MOMMAUR_SOURCE_SHA256 to the exact GitHub source archive SHA-256.' >&2; exit 1; }
+url="https://github.com/${_repo}"
+license=('MIT')
+depends=('lua>=5.4' 'curl' 'git')
+source=("mommaur-${pkgver}.tar.gz::https://github.com/${_repo}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=("${_sha256}")
+package() {
+  cd "${srcdir}/mommaur-${pkgver}"
+  install -Dm755 bin-mommaur "${pkgdir}/usr/bin/mommaur"
+  install -Dm644 main.lua "${pkgdir}/usr/share/mommaur/main.lua"
+  cp -r src "${pkgdir}/usr/share/mommaur/src"
+  install -Dm644 /dev/null "${pkgdir}/usr/share/mommaur/.mommaur-managed"
+  printf 'MOMMAUR pacman install\n' > "${pkgdir}/usr/share/mommaur/.mommaur-managed"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/mommaur/LICENSE"
+}

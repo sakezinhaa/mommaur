@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+SELF=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+ROOT=$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)
+if [ ! -f "$ROOT/main.lua" ] && [ -f "$ROOT/share/mommaur/main.lua" ]; then
+  ROOT="$ROOT/share/mommaur"
+fi
+exec lua "$ROOT/main.lua" "$@"

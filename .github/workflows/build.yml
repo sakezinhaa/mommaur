@@ -1,0 +1,24 @@
+name: Build and test
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+env:
+  MOMMAUR_REPO: sakezinhaa/mommaur
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: '5.4'
+      - run: make verify
+      - run: ./scripts/package.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mommaur-release-assets
+          path: dist/*

@@ -1,0 +1,13 @@
+# Build and release outputs
+dist/
+mommaur-final.zip
+mommaur-final.zip.sha256
+
+# Python and editor artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Local logs and temporary files
+*.log
+*.tmp

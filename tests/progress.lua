@@ -1,0 +1,10 @@
+package.path="./src/?.lua;"..package.path
+local p=require("progress")
+assert(p.percent(1275,100000)==1.275)
+assert(p.format(1275,100000)=="001.275%")
+assert(p.format(42891,100000)=="042.891%")
+assert(p.format(99999,100000)=="099.999%")
+assert(p.format(100000,100000)=="100.000%")
+assert(p.percent(50,nil)==nil and p.format(50,0)==nil,"unknown total must remain indeterminate")
+assert(p.percent(120,100)==100 and p.percent(-1,100)==0)
+print("Byte progress and three-decimal formatting tests passed")
