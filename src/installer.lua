@@ -1,5 +1,13 @@
 local p=require("packages"); local h=require("history"); local u=require("util"); local M={}
 M.review_max_output=300000
+local stdbuf_prefix
+local function pacman_prefix()
+ if stdbuf_prefix==nil then
+  local out=u.run("/usr/bin/stdbuf --version 2>/dev/null")
+  stdbuf_prefix=out and not out:lower():find("uutils",1,true) and "/usr/bin/stdbuf -oL -eL " or ""
+ end
+ return stdbuf_prefix
+end
 local function build_dir(name) return u.data_dir().."/mommaur/build/"..name end
 local function archive_path(name) return build_dir(name)..".tar.gz" end
 local function progress_paths(name) return build_dir(name)..".total" end
@@ -74,18 +82,18 @@ local function package_command(dir)
   " done < \"$work_dir/packages\";",
   " if [ \"$valid\" -ne 1 ]; then printf '%s\\n' 'Refusing an unsafe or foreign package file in makepkg output.' >&2; rc=1;",
   " elif [ \"$#\" -eq 0 ]; then printf '%s\\n' 'makepkg completed without producing an installable package file.' >&2; rc=1;",
-  " else mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U --needed --noconfirm -- \"$@\"; rc=$?; fi;",
+  " else mommaur_sudo "..pacman_prefix().."pacman -U --needed --noconfirm -- \"$@\"; rc=$?; fi;",
   "fi;",
   "if [ -n \"$work_dir\" ]; then rm -rf \"$work_dir\"; fi;",
   "test \"$rc\" -eq 0"
  },"\n")
 end
 function M.command(action,name,deps,raw)
- if action=="clean-cache" then return "/usr/bin/stdbuf -oL -eL pacman -Sc --noconfirm" end
+ if action=="clean-cache" then return pacman_prefix().."pacman -Sc --noconfirm" end
  if action=="remove-many" then
   local names={}; for n in tostring(name or ""):gmatch("[^,]+") do if not p.valid_name(n) then return nil,"invalid package name in removal selection" end; names[#names+1]=u.quote(n) end
   if #names==0 then return nil,"no packages selected" end
-  return "/usr/bin/stdbuf -oL -eL pacman -Rns -- "..table.concat(names," ")
+  return pacman_prefix().."pacman -Rns -- "..table.concat(names," ")
  end
  if not p.valid_name(name) then return nil,"invalid package name" end
  local dir=build_dir(name)
@@ -94,13 +102,13 @@ function M.command(action,name,deps,raw)
   if type(deps)~="table" then return nil,"dependency list required" end
   local args={}; for _,dep in ipairs(deps) do local spec=dependency_spec(dep); if not spec then return nil,"invalid dependency name" end; args[#args+1]=u.quote(spec) end
   if #args==0 then return "true" end
-  return "/usr/bin/stdbuf -oL -eL pacman -S --needed --noconfirm -- "..table.concat(args," ")
+  return pacman_prefix().."pacman -S --needed --noconfirm -- "..table.concat(args," ")
  end
  if action=="install-package" then return package_command(dir) end
  if action=="prepare" then
   local archive,total=archive_path(name),progress_paths(name); local archive_list=archive..".list"; local archive_details=archive..".details"; local url="https://aur.archlinux.org/cgit/aur.git/snapshot/"..name..".tar.gz"
   return "test \"$(id -u)\" -ne 0 && mkdir -p "..u.quote(u.data_dir().."/mommaur/build").." && rm -rf "..u.quote(dir).." "..u.quote(archive).." && rm -f "..u.quote(archive_list).." "..u.quote(archive_details).." "..u.quote(total).." && : >"..u.quote(total).." && curl -fsSLI --connect-timeout 8 --max-time 20 --proto '=https' --tlsv1.2 "..u.quote(url).." | awk 'tolower($1)==\"content-length:\" {n=$2} END {gsub(/\\r/,\"\",n); if(n ~ /^[0-9]+$/) print n}' >>"..u.quote(total).." && ((curl -fLsS --connect-timeout 8 --max-time 120 --proto '=https' --tlsv1.2 "..u.quote(url).." -o "..u.quote(archive).." && test -s "..u.quote(archive).." && [ \"$(stat -c %s -- "..u.quote(archive).." 2>/dev/null)\" -le 104857600 ] && tar -tzf "..u.quote(archive).." > "..u.quote(archive_list).." && awk 'substr($0,1,1)==\"/\" || $0 ~ /(^|\\/)\\.\\.(\\/|$)/ {bad=1} END{exit bad}' "..u.quote(archive_list).." && tar -tvzf "..u.quote(archive).." > "..u.quote(archive_details).." && awk '{type=substr($1,1,1); if(type!=\"-\" && type!=\"d\") bad=1; if(type==\"-\"){if($3!~/^[0-9]+$/)bad=1; else total+=$3} if(total>104857600)bad=1} END{exit bad}' "..u.quote(archive_details).." && mkdir -p "..u.quote(dir).." && tar -xzf "..u.quote(archive).." --strip-components=1 --no-same-owner --no-same-permissions -C "..u.quote(dir)..") || (rm -rf "..u.quote(dir).." "..u.quote(archive).." "..u.quote(archive_list).." "..u.quote(archive_details).." && git clone --depth 1 --progress "..u.quote("https://aur.archlinux.org/"..name..".git").." "..u.quote(dir)..")) && test -f "..u.quote(dir.."/PKGBUILD").." && test ! -L "..u.quote(dir.."/PKGBUILD").." && test \"$(wc -c < "..u.quote(dir.."/PKGBUILD")..")\" -le 262144 && printf '%s\\n' '--- Complete PKGBUILD (max 256 KiB) ---' && cat "..u.quote(dir.."/PKGBUILD")
- elseif action=="remove" then return "/usr/bin/stdbuf -oL -eL pacman -Rns --noconfirm -- "..u.quote(name) end
+ elseif action=="remove" then return pacman_prefix().."pacman -Rns --noconfirm -- "..u.quote(name) end
  return nil,"unsupported operation"
 end
 function M.finish(action,name,result)

@@ -76,7 +76,7 @@ assert(app.review and app.confirm and app.confirm.action=="install","the PKGBUIL
 assert(app:action("x")); assert(not app.completed_operation and app.confirm,"dismissing download completion must preserve the review confirmation")
 app.jobs.poll,app.jobs.cleanup=prepare_poll,prepare_cleanup; app.activejob=nil; app.completed_operation=nil; app.review=nil; app.confirm=nil
 local build=assert(installer.command("build","safe-name",nil,true)); assert(build:find("makepkg",1,true) and build:find("--nodeps",1,true) and not build:find("sudo",1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
-local package=assert(installer.command("install-package","safe-name",nil,true)); assert(package:find("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U",1,true) and not package:find("sudo -n",1,true) and not package:find("sudo makepkg",1,true)); assert(os.execute("sh -n -c "..require("util").quote(package)))
+local package=assert(installer.command("install-package","safe-name",nil,true)); assert((package:find("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U",1,true) or package:find("mommaur_sudo pacman -U",1,true)) and not package:find("sudo -n",1,true) and not package:find("sudo makepkg",1,true)); assert(os.execute("sh -n -c "..require("util").quote(package)))
 local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))
 assert(not installer.command("remove-many","one;rm"))
 assert(not installer.command("install","safe-name"),"the unsafe composite install command must not remain available")

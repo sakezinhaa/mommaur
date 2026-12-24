@@ -21,18 +21,6 @@ jobs:
           if [ ! -f /etc/makepkg.conf ]; then
             sudo install -m 644 /dev/null /etc/makepkg.conf
           fi
-      - name: Diagnose temporary directory tool
-        run: |
-          type -a mktemp
-          command -v mktemp
-          mktemp --version | head -n 1
-          T=$(mktemp -d)
-          mkdir "$T/tmp with space"
-          export TMPDIR="$T/tmp with space"
-          W=$(mktemp -d -p "${TMPDIR:-/tmp}" "mommaur-build.XXXXXXXX")
-          printf 'W=<%s>\n' "$W"
-          ls -la "$TMPDIR"
-          rm -rf "$T"
       - run: make verify
       - run: ./scripts/package.sh dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
