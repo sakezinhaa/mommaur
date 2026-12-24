@@ -313,9 +313,10 @@ esac
         assert b"\x1b[H\x1b[2J" in ultra, "ULTRA must include the animated intro"
         assert "MOMMAUR · MOMMY AUR BOOTSTRAP".encode() in ultra
         assert b"lavender atmosphere" in ultra
-        assert b"Mommy is getting everything ready for you" in ultra
+        assert b"Meu bem~ Mommy is getting everything ready for you" in ultra
         assert b"Checking GitHub" in ultra
-        assert b"Fufu~ a Mommy" not in ultra, "bootstrap text must be English"
+        for old in (b"fufu", b"danadinho", b"lindinho", b"calminha", b"sweetheart", b"aww"):
+            assert old not in ultra.lower(), "old nickname remained in bootstrap: " + repr(old)
         plain_ultra = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", ultra).decode("utf-8", "replace")
         first_frames = [line for line in plain_ultra.replace("\r", "\n").splitlines() if line.strip()]
         assert len(first_frames) >= 5 and len({len(line) for line in first_frames[:5]}) == 1, "logo borders must stay aligned"

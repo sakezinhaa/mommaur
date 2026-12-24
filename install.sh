@@ -66,7 +66,7 @@ logo() {
   printf '│\n  ╰──────────────────────────────────────────────────────────────╯\n'
   esc "$RESET"
   gradient_color 3
-  printf '    Fufu~ Mommy is getting everything ready for you...\n'
+  printf '    Meu bem~ Mommy is getting everything ready for you...\n'
   esc "$DIM"
   printf '    Secure release installer · HTTPS · SHA-256 verified\n\n'
   esc "$RESET"
@@ -76,7 +76,7 @@ banner() {
   if [ "$ANIM" -eq 0 ]; then
     printf '\n'
     printf '%s\n' '  /\_/\    ✦' ' ( o.o )   MOMMAUR' '  > ^ <    MOMMY AUR BOOTSTRAP'
-    printf '    Fufu~ Mommy is getting everything ready for you...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'
+    printf '    Meu bem~ Mommy is getting everything ready for you...\n    Secure release installer · HTTPS · SHA-256 verified\n\n'
     return
   fi
   FRAME=0

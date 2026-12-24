@@ -2,6 +2,14 @@ package.path="./src/?.lua;"..package.path
 local input=require("input")
 local tr=require("i18n")
 assert(tr("pt-BR","error")=="Oops... something went wrong. Let's fix it.","the product fallback must be English")
+assert(tr("en","search"):find("Meu bem",1,true),"search must use the requested nickname")
+assert(tr("en","found"):find("Good boy",1,true),"search results must use the requested nickname")
+assert(tr("en","idle"):find("Baby",1,true),"idle message must use the requested nickname")
+for _,old in ipairs({"fufu","danadinho","lindinho","calminha","sweetheart","aww"}) do
+ for _,key in ipairs({"search","found","idle","done","error","download"}) do
+  assert(not tr("en",key):lower():find(old,1,true),"old nickname remained in "..key..": "..old)
+ end
+end
 if not os.getenv("MOMMAUR_LANG") then assert(require("config").language=="en","English must be the default language") end
 local modified=assert(input.modified("[97;6u")); assert(modified.key=="a" and modified.ctrl and modified.shift and not modified.alt)
 local tab=assert(input.modified("[9;8u")); assert(tab.key=="TAB" and tab.ctrl and tab.shift and tab.alt)

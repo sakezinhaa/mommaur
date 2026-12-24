@@ -119,6 +119,15 @@ local function group_alive(pid) local ok=os.execute("kill -0 -"..tonumber(pid)..
 local function unsafe_poll(j,why)
  return {running=false,id=j.id,pid=j.pid,code=125,stdout="",stderr=why,unexpected=true}
 end
+local function status_result(j,id,s)
+ if not s then return nil end
+ local text=u.trim(s); local code=text:match("^(%d+)$") and tonumber(text)
+ if not code or code<0 or code>255 then return unsafe_poll(j,"job status is not a valid numeric exit code") end
+ return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output),label=j.label}
+end
+local function exited_result(j,id)
+ return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output).."\nworker exited without status",label=j.label,unexpected=true}
+end
 local function check_job_files(j,uid)
  for _,path in ipairs({j.out,j.err,j.base..".ready"}) do
   local ok,e=M.inspect_file(path,uid); if not ok then return nil,e end
@@ -129,20 +138,22 @@ function M:poll(id)
  local j=self.jobs[id]; if not j then return nil,"unknown job" end
  local safe,e=M.inspect_root(self.root,self.uid); if not safe then return unsafe_poll(j,"unsafe job directory: "..tostring(e)) end
  local clean,why=check_job_files(j,self.uid); if not clean then return unsafe_poll(j,why) end
- local s=u.read(j.status)
- if s then
-  local text=u.trim(s); local code=text:match("^(%d+)$") and tonumber(text)
-  if not code or code<0 or code>255 then return unsafe_poll(j,"job status is not a valid numeric exit code") end
-  return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output),label=j.label}
+ local completed=status_result(j,id,u.read(j.status)); if completed then return completed end
+ if pid_alive(j.pid) and not process_owned(j.pid,self.uid) then
+  -- The worker may have exited between the first status read and this
+  -- ownership check. Revalidate the files and status before calling it unsafe.
+  local safe_again,why=check_job_files(j,self.uid); if not safe_again then return unsafe_poll(j,why) end
+  completed=status_result(j,id,u.read(j.status)); if completed then return completed end
+  if not pid_alive(j.pid) then return exited_result(j,id) end
+  return unsafe_poll(j,"worker process is owned by another UID")
  end
- if pid_alive(j.pid) and not process_owned(j.pid,self.uid) then return unsafe_poll(j,"worker process is owned by another UID") end
  if j.cancel_at and group_alive(j.pgid) and u.monotonic()-j.cancel_at>=(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
  if not pid_alive(j.pid) and group_alive(j.pgid) then
   j.orphaned_at=j.orphaned_at or j.cancel_at or u.monotonic(); os.execute("kill -TERM -"..j.pgid.." 2>/dev/null")
   if u.monotonic()-j.orphaned_at>(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
   return {running=true,id=id,pid=j.pid,label=j.label,cancelling=true,stdout=read_log(j.out,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT)),stderr=read_log(j.err,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT))}
  end
- if not pid_alive(j.pid) then return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output).."\nworker exited without status",label=j.label,unexpected=true} end
+ if not pid_alive(j.pid) then return exited_result(j,id) end
  return {running=true,id=id,pid=j.pid,label=j.label,stdout=read_log(j.out,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT)),stderr=read_log(j.err,math.min(output_limit(j.max_output),RUNNING_LOG_LIMIT))}
 end
 function M:cleanup(id)
