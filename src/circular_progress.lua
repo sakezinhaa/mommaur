@@ -20,7 +20,7 @@ function CircularProgress.draw(self,canvas,cx,cy,rx,state)
   local dx=(x-cx)/math.max(1,rx-2); local dy=(y-cy)/math.max(1,ry-2); if dx*dx+dy*dy<0.90 then canvas:set(x,y," ","",bg) end
  end end
  local ring_progress=progress
- self.blocks:ring(canvas,cx,cy,rx,ry,1.25,ring_progress,{time=t,indeterminate=not known and status~="error",secondary=true,particles=true,reduced=state.reduced,background=bg,
+ self.blocks:ring(canvas,cx,cy,rx,ry,1.25,ring_progress,{time=t,indeterminate=not known and status~="error",active=state.active==true,secondary=true,particles=true,reduced=state.reduced,background=bg,
   base_color=status=="error" and T.colors.pastel_pink or T.colors.muted_purple})
  local center=status=="error" and "ERROR" or (known and percent_text(value) or "---.---%")
  local center_color=status=="error" and T.colors.pastel_pink or (status=="done" and T.colors.blush or T.colors.light_lavender)

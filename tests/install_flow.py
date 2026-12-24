@@ -71,6 +71,11 @@ def main() -> None:
             printf 'pacman' >> "$FAKE_LOG"
             for arg in "$@"; do printf ' <%s>' "$arg" >> "$FAKE_LOG"; done
             printf '\n' >> "$FAKE_LOG"
+            case " $* " in
+              *' -U '*) printf '(1/1) installing demo...\n'; sleep 0.2;;
+              *' -S '*) printf '(1/1) installing dependency...\n';;
+              *' -Rns '*) printf '(1/1) removing package...\n';;
+            esac
             exit "${FAKE_PACMAN_RC:-0}"
         """)
 
@@ -93,8 +98,8 @@ def main() -> None:
         package_command = subprocess.run([LUA, "-e", package_code], cwd=ROOT, env=env,
                                          check=True, capture_output=True, text=True).stdout.strip()
         package_command = "mommaur_sudo() { \"$@\"; }; " + package_command
-        assert package_command.count("mommaur_sudo pacman -U") == 1
-        assert package_command.index("makepkg --packagelist") < package_command.index("mommaur_sudo pacman -U")
+        assert package_command.count("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U") == 1
+        assert package_command.index("makepkg --packagelist") < package_command.index("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U")
         built = subprocess.run(["sh", "-c", initial_build_command], env=env,
                                capture_output=True, text=True)
         assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
@@ -218,11 +223,13 @@ app.jobs=Jobs.new({root=os.getenv('TEST_JOB_ROOT')}); app.tab=2; app.install_que
 app.confirm={action='install',name='demo'}; assert(app:action('y'))
 assert(app.sudo_prompt and app.sudo_prompt.action=='install-deps')
 app.sudo_prompt.password='secret'; assert(app:action('ENTER')); assert(app.activejob and app.activejob.action=='install-deps')
-local deadline=os.time()+30
+local deadline=os.time()+30; local saw_live=false
 while os.time()<deadline do
- app:poll(); if not app.activejob and not app.sudo_prompt then break end; os.execute('sleep 0.02')
+ app:poll(); if app.activejob and app.activejob.progress_kind=='packages' then saw_live=true end; if not app.activejob and not app.sudo_prompt then break end; os.execute('sleep 0.02')
 end
+assert(saw_live,'pacman progress must update while the install job is still running')
 assert(not app.activejob and not app.sudo_prompt,'install flow did not finish')
+assert(app.completed_operation and app.completed_operation.known and app.completed_operation.current==app.completed_operation.total,'successful pacman operation must finish with real full progress')
 assert(#require('history').list()>0,'missing install history'); print('STATE_FLOW_OK')"""
         state_result = subprocess.run([LUA, "-e", state_code], cwd=ROOT, env=state_env,
                                       capture_output=True, text=True, timeout=45)

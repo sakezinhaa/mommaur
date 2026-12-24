@@ -108,16 +108,23 @@ function Renderer:operation(canvas,app,completed)
  local T=self.theme; local w,h=canvas.w,canvas.h; local job=app.activejob or app.sudo_prompt; local state,label,known,current,total,status
  if job then
   state=({prepare="DOWNLOAD",build="BUILD",["install-deps"]="DEPS",["install-package"]="INSTALL",install="INSTALL",remove="REMOVE",["remove-many"]="REMOVE",["clean-cache"]="CACHE"})[job.action] or "OPERATION"; label=job.name
-  known=tonumber(job.progress_total)~=nil and tonumber(job.progress_total)>0; current=tonumber(job.progress_bytes) or 0; total=tonumber(job.progress_total) or 0; status="running"
+  known=tonumber(job.progress_total)~=nil and tonumber(job.progress_total)>0; current=tonumber(job.progress_current or job.progress_bytes) or 0; total=tonumber(job.progress_total) or 0; status="running"
  else
   state=completed.state; label=completed.name; known=completed.known==true; current=completed.current or 0; total=completed.total or 0; status=state=="COMPLETE" and "done" or "error"
  end
  self:header(canvas,app,state); canvas:text(2,3,safe(state).." · "..safe(label),T:fg(T.colors.light_lavender),nil,w-4)
  local rx=math.max(6,math.min(18,math.floor(w*.22),math.floor((h-8)/1.1))); local cx=math.floor(w/2); local cy=math.floor(h/2)-1
- local detail=known and (string.format("%d / %d bytes",current,total)) or "Content-Length unavailable · indeterminate"; local detail_y=cy+math.floor(rx*.48)+2; if detail_y>h-3 then detail_y=cy+3 end
+ local detail
+ if not job and state=="COMPLETE" then detail="Operation complete"
+ elseif not job then detail="Operation failed"
+ elseif known and job.progress_kind=="packages" then detail=string.format("Package %d/%d · %d/%d complete",job.progress_package or current,total,current,total)
+ elseif known then detail=string.format("%d / %d bytes",current,total)
+ elseif job.action=="prepare" then detail="Content-Length unavailable · indeterminate"
+ else detail="Waiting for operation output · indeterminate" end
+ local detail_y=cy+math.floor(rx*.48)+2; if detail_y>h-3 then detail_y=cy+3 end
  local entrance=job and job.started_at and Easing.ease_out(clamp((u.monotonic()-job.started_at)/.45,0,1)) or 1
- self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
- local hint=app.sudo_prompt and "Sudo password: [hidden] · Enter confirms · Esc cancels" or (job and "C cancels · real transferred bytes" or "Operation finished · Mommy is here")
+ self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,active=job and job.progress_active==true,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
+ local hint=app.sudo_prompt and "Sudo password: [hidden] · Enter confirms · Esc cancels" or (job and (job.sudo_approved and "C cancels · pacman transaction progress" or (job.action=="prepare" and "C cancels · real transferred bytes" or "C cancels · operation progress")) or "Operation finished · Mommy is here")
  canvas:text(2,h-2,safe(hint),T:fg(T.colors.mist),nil,w-4)
 end
 function Renderer:events(canvas,app)

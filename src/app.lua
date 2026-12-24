@@ -1,6 +1,21 @@
 local C=require("config"); local u=require("util"); local progress=require("progress"); local aur=require("aur"); local termmod=require("terminal"); local Anim=require("animation"); local Part=require("particles"); local tr=require("i18n"); local history=require("history"); local installer=require("installer"); local Jobs=require("jobs")
 local App={}; App.__index=App
 local function utf8_backspace(s) local i=#s; while i>1 do local b=s:byte(i); if b<128 or b>191 then break end; i=i-1 end; return s:sub(1,i-1) end
+local pacman_actions={install=true,["install-package"]=true,["install-deps"]=true,remove=true,["remove-many"]=true,["clean-cache"]=true}
+local function update_pacman_progress(job,result)
+ if not job or not result or not pacman_actions[job.action] then return end
+ local parsed=progress.pacman(result.stdout)
+ if not parsed then return end
+ job.sudo_approved=parsed.started==true
+ job.progress_stage=parsed.stage
+ if parsed.total then
+  job.progress_total=parsed.total
+  job.progress_current=parsed.current
+  job.progress_kind="packages"
+  job.progress_active=parsed.active
+  job.progress_package=parsed.current_package
+ end
+end
 function App.new() return setmetatable({tab=1,rows={},idx=1,selected={},query="",searchmode=false,notice=tr(C.language,"idle"),anim=Anim.new(C.reduce_motion and 15 or C.fps),particles=Part.new(C.reduce_motion and 0 or C.particles),lasttab=0,scroll=0,jobs=Jobs.new(),orphans={},activejob=nil,searchjob=nil,viewjob=nil,review=nil,confirm=nil},App) end
 function App:transition(kind)
  if C.reduce_motion then return end
@@ -54,10 +69,11 @@ function App:poll()
    self.activejob.progress_checked=u.monotonic()
    local total=tonumber(u.read(self.activejob.total_path) or "")
    local bytes=tonumber(u.trim(u.run("stat -c %s -- "..u.quote(self.activejob.archive_path)) or "")) or 0
-   self.activejob.progress_bytes=bytes; self.activejob.progress_total=total
+   self.activejob.progress_bytes=bytes; self.activejob.progress_current=bytes; self.activejob.progress_total=total
    self.activejob.progress=progress.percent(bytes,total)
   end
   local result=self.jobs:poll(self.activejob.id)
+  update_pacman_progress(self.activejob,result)
   if result and not result.running then
    local completed=self.activejob; self.activejob=nil
    if not self.jobs:cleanup(completed.id) then self.orphans[#self.orphans+1]=completed.id end
@@ -74,9 +90,11 @@ function App:poll()
     if completed.action=="prepare" and ok then
      self.review={name=completed.name,text=result.stdout}; self.review_scroll=1; self.confirm={action="install",name=completed.name}; self.notice=tr(C.language,"review_hint")
     else self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180); if not C.reduce_motion then self.particles:burst(.5,.45,14,ok and "success" or "error") end; self.review=nil
+     local completed_total=tonumber(completed.progress_total)
+     if ok and (not completed_total or completed_total<=0) then completed_total=1 end
      self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=completed.name,until_at=u.monotonic()+1.1,
-      known=tonumber(completed.progress_total)~=nil and tonumber(completed.progress_total)>0,
-      current=ok and tonumber(completed.progress_total) or completed.progress_bytes,total=completed.progress_total}
+      known=ok or (completed_total~=nil and completed_total>0),
+      current=ok and completed_total or (completed.progress_current or completed.progress_bytes),total=completed_total}
      if completed.action=="prepare" then self.install_queue=nil end
      if completed.action=="remove" or completed.action=="remove-many" then self.selected={}; if ok and self.tab==5 then self:loadtab() end end
      if ok and self.tab==6 and completed.action~="prepare" then self:loadtab() end

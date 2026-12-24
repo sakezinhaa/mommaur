@@ -21,6 +21,9 @@ for _,cell in pairs(canvas.cells) do if cell.ch~=" " then marked=marked+1 end en
 assert(marked>0 and marked<180,"ring must be a thin coordinate-based arc")
 local zero_canvas=Canvas.new(40,20,T); blocks.new(T):ring(zero_canvas,20,10,8,4,1,0,{secondary=false,particles=false})
 for _,cell in pairs(zero_canvas.cells) do assert(not (cell.fg and (cell.fg:find("128;100;162",1,true) or cell.fg:find("185;154;217",1,true) or cell.fg:find("243;217;234",1,true))),"zero progress must not illuminate an arc") end
+local active_zero=Canvas.new(40,20,T); blocks.new(T):ring(active_zero,20,10,8,4,1,0,{active=true,time=0,secondary=false,particles=false}); local active_cells=0
+for _,cell in pairs(active_zero.cells) do if cell.fg and cell.fg~=T:fg(T.colors.muted_purple) then active_cells=active_cells+1 end end
+assert(active_cells>0,"the current pacman package must have a visible animated highlight even at zero completed packages")
 local Circular=require("circular_progress"); eq(Circular.percent_text(0),"000.000%","zero percentage"); eq(Circular.percent_text(42.891),"042.891%","three decimals"); eq(Circular.percent_text(100),"100.000%","complete percentage")
 local function has_text(canvas,x,y,text) for i=1,#text do local cell=canvas:get(x+i-1,y); if not cell or cell.ch~=text:sub(i,i) then return false end end; return true end
 local cp=Circular.new(T); local progress_canvas=Canvas.new(60,24,T); cp:draw(progress_canvas,30,12,10,{known=true,current=42891,total=100000,time=0,status="running",label="DOWNLOAD"})
@@ -33,6 +36,8 @@ local function capture(renderer,app) local old=io.write; local chunks={}; io.wri
 local app=fake_app(); local renderer=Renderer.new(app,cfg); local output=capture(renderer,app); assert(output:find("MOMMAUR",1,true),"renderer must draw the real application")
 app.activejob={action="prepare",name="demo",progress_bytes=42891,progress_total=100000}; output=capture(renderer,app); assert(output:find("042.891%%"),"operation must render real byte progress")
 app.activejob=nil; app.sudo_prompt={action="install-package",name="demo",password="secret"}; output=capture(renderer,app); assert(output:find("Sudo password: [hidden]",1,true),"sudo prompt must stay in the operation view"); assert(not output:find("secret",1,true),"password must never be rendered"); assert(output:find("---.---%",1,true),"unknown sudo/build progress must remain indeterminate")
-app.sudo_prompt=nil
+app.sudo_prompt=nil; app.activejob={action="install",name="demo",progress_total=2,progress_current=1,progress_kind="packages",progress_package=2,progress_active=true,sudo_approved=true}; output=capture(renderer,app); assert(output:find("050.000%%"),"real pacman transaction progress must be rendered"); assert(output:find("Package 2/2",1,true),"pacman package stage must be visible"); assert(output:find("pacman transaction progress",1,true),"sudo-approved operation must show its live progress state")
+app.activejob=nil; app.completed_operation={state="COMPLETE",name="demo",known=true,current=1,total=1,until_at=math.huge}; output=capture(renderer,app); assert(output:find("100.000%%"),"a real successful operation must finish at 100 percent"); assert(output:find("Operation complete",1,true),"completion detail must be visible")
+app.completed_operation=nil
 cfg.no_color=true; cfg.unicode=false; local plain_app=fake_app(); local plain_renderer=Renderer.new(plain_app,cfg); output=capture(plain_renderer,plain_app); assert(not output:find("\27[38;",1,true),"NO_COLOR must not emit foreground colors"); assert(not output:find("╭",1,true),"ASCII fallback must not emit Unicode panel borders"); assert(not output:find("\27[0m",1,true),"NO_COLOR must not emit color resets")
 print("Lavender visual geometry and renderer tests passed")

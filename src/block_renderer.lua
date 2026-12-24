@@ -22,11 +22,13 @@ function BlockRenderer:ring(canvas,cx,cy,rx,ry,thickness,progress,opts)
   local dx=(x-cx)/rx; local dy=(y-cy)/ry; local d=math.sqrt(dx*dx+dy*dy); local dist=math.abs(d-1)
   if dist<=band then
    local a=angle01(dx,dy); local edge=clamp(1-dist/band,0,1); local active=progress>=1 or (progress>0 and a<=progress)
-   local indeterminate=opts.indeterminate; local head=(t*0.32)%1
-   if indeterminate then local delta=(head-a+1)%1; active=delta<=0.22 end
+   local indeterminate=opts.indeterminate; local head=(t*0.32)%1; local active_head=false
+   if indeterminate then local delta=(head-a+1)%1; active=delta<=0.22
+   elseif opts.active then local delta=(head-a+1)%1; active_head=delta<=0.08; if active_head then active=true end end
    local col=opts.base_color or T.colors.muted_purple; local alpha=0.14
    if active then local mixv=opts.progress and (a/math.max(progress,0.001)) or a; col=T:mix(T.colors.royal_lavender,T.colors.soft_lilac,clamp(mixv,0,1)); alpha=0.88 end
-   if active and not indeterminate and progress<1 then local delta=(progress-a+1)%1; if delta<0.055 then col=T:mix(T.colors.soft_lilac,T.colors.blush,1-delta/0.055); alpha=1 end end
+   if active_head then col=T:mix(T.colors.soft_lilac,T.colors.blush,0.65); alpha=1 end
+   if active and not indeterminate and not opts.active and progress<1 then local delta=(progress-a+1)%1; if delta<0.055 then col=T:mix(T.colors.soft_lilac,T.colors.blush,1-delta/0.055); alpha=1 end end
    if indeterminate and active then col=T:mix(T.colors.soft_lilac,T.colors.pastel_pink,0.45+0.35*math.sin(t*2+a*6)); alpha=1 end
    local ch=self:fraction_char(edge*alpha,dx,dy,unicode); if ch then canvas:set(x,y,ch,T:fg(col),opts.bg) end
   end
