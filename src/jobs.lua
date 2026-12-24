@@ -101,7 +101,7 @@ function M:start(command,opts)
  if (alive==true or alive==0) and not process_owned(pid,self.uid) then return nil,"worker PID is owned by another UID" end
  for _,path in ipairs({out,errpath}) do
   local inspected,inspect_err=M.inspect_file(path,self.uid); if not inspected then
-   os.execute("kill -TERM -- -"..tostring(pid).." 2>/dev/null")
+   os.execute("kill -TERM -"..tostring(pid).." 2>/dev/null")
    return nil,"unsafe worker output: "..tostring(inspect_err)
   end
  end
@@ -109,7 +109,7 @@ function M:start(command,opts)
  self.jobs[id]=job; self.by_pid[pid]=id; return id,pid
 end
 local function pid_alive(pid) local ok=os.execute("kill -0 "..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
-local function group_alive(pid) local ok=os.execute("kill -0 -- -"..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
+local function group_alive(pid) local ok=os.execute("kill -0 -"..tonumber(pid).." 2>/dev/null"); return ok==true or ok==0 end
 local function unsafe_poll(j,why)
  return {running=false,id=j.id,pid=j.pid,code=125,stdout="",stderr=why,unexpected=true}
 end
@@ -130,10 +130,10 @@ function M:poll(id)
   return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out),stderr=read_log(j.err),label=j.label}
  end
  if pid_alive(j.pid) and not process_owned(j.pid,self.uid) then return unsafe_poll(j,"worker process is owned by another UID") end
- if j.cancel_at and group_alive(j.pgid) and u.monotonic()-j.cancel_at>=(j.grace or 1) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end
+ if j.cancel_at and group_alive(j.pgid) and u.monotonic()-j.cancel_at>=(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
  if not pid_alive(j.pid) and group_alive(j.pgid) then
-  j.orphaned_at=j.orphaned_at or j.cancel_at or u.monotonic(); os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null")
-  if u.monotonic()-j.orphaned_at>(j.grace or 1) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end
+  j.orphaned_at=j.orphaned_at or j.cancel_at or u.monotonic(); os.execute("kill -TERM -"..j.pgid.." 2>/dev/null")
+  if u.monotonic()-j.orphaned_at>(j.grace or 1) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end
   return {running=true,id=id,pid=j.pid,label=j.label,cancelling=true,stdout=u.read(j.out) or "",stderr=u.read(j.err) or ""}
  end
  if not pid_alive(j.pid) then return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out),stderr=read_log(j.err).."\nworker exited without status",label=j.label,unexpected=true} end
@@ -156,14 +156,14 @@ function M:cancel(id,grace)
  local safe,e=M.inspect_root(self.root,self.uid); if not safe then return nil,"unsafe job directory: "..tostring(e) end
  if not pid_alive(j.pid) then return false,"process already exited" end
  if not process_owned(j.pid,self.uid) then return nil,"refusing to signal a process owned by another UID" end
- os.execute("kill -TERM -- -"..j.pgid.." 2>/dev/null"); j.cancel_requested=os.time(); j.cancel_at=j.cancel_at or u.monotonic(); j.grace=tonumber(grace) or 1; return true
+ os.execute("kill -TERM -"..j.pgid.." 2>/dev/null"); j.cancel_requested=os.time(); j.cancel_at=j.cancel_at or u.monotonic(); j.grace=tonumber(grace) or 1; return true
 end
 function M:cancel_all() for id in pairs(self.jobs) do self:cancel(id) end end
 function M:active_count() local n=0; for _ in pairs(self.jobs) do n=n+1 end; return n end
 function M:shutdown()
  self:cancel_all()
  for _=1,20 do local alive=false; for _,j in pairs(self.jobs) do if group_alive(j.pgid) then alive=true end end; if not alive then break end; os.execute("sleep 0.05") end
- for _,j in pairs(self.jobs) do if group_alive(j.pgid) then os.execute("kill -KILL -- -"..j.pgid.." 2>/dev/null") end end
+ for _,j in pairs(self.jobs) do if group_alive(j.pgid) then os.execute("kill -KILL -"..j.pgid.." 2>/dev/null") end end
  os.execute("sleep 0.05")
  for id in pairs(self.jobs) do self:cleanup(id) end
 end
