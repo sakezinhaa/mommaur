@@ -59,21 +59,31 @@ function App:poll()
   end
   local result=self.jobs:poll(self.activejob.id)
   if result and not result.running then
-   local completed=self.activejob; local ok,msg=installer.finish(completed.action,completed.name,result)
-   if not self.jobs:cleanup(self.activejob.id) then self.orphans[#self.orphans+1]=self.activejob.id end
-   if completed.action=="prepare" and ok then
-    self.review={name=completed.name,text=result.stdout}; self.review_scroll=1; self.confirm={action="install",name=completed.name}; self.notice=tr(C.language,"review_hint")
-   else self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180); if not C.reduce_motion then self.particles:burst(.5,.45,14,ok and "success" or "error") end; self.review=nil
-    self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=completed.name,until_at=u.monotonic()+1.1,
-     known=tonumber(completed.progress_total)~=nil and tonumber(completed.progress_total)>0,
-     current=ok and tonumber(completed.progress_total) or completed.progress_bytes,total=completed.progress_total}
-    if completed.action=="prepare" then self.install_queue=nil end
-    if completed.action=="remove" or completed.action=="remove-many" then self.selected={}; if ok and self.tab==5 then self:loadtab() end end
-    if ok and self.tab==6 and completed.action~="prepare" then self:loadtab() end
-    if completed.action=="clean-cache" then self:loadtab() end
-    if completed.action=="install" and ok and self.install_queue and #self.install_queue>0 then local nextname=table.remove(self.install_queue,1); self.confirm={action="prepare",name=nextname}; self.notice="Next selected package: inspect "..nextname.."? Y/N" elseif completed.action=="install" then self.install_queue=nil end
+   local completed=self.activejob; self.activejob=nil
+   if not self.jobs:cleanup(completed.id) then self.orphans[#self.orphans+1]=completed.id end
+   if completed.action=="build" or completed.action=="install-deps" then
+    if result.code~=0 then self:phase_error(completed,result)
+    elseif completed.action=="install-deps" then self:start_build(completed.name)
+    else
+     local phase=self.install_phase; self.install_phase=nil
+     if phase and phase.password then self:start_final_install(completed.name,phase.password)
+     else self:prompt_sudo({action="install-package",name=completed.name,job_action="install"}) end
+    end
+   else
+    local ok,msg=installer.finish(completed.action,completed.name,result)
+    if completed.action=="prepare" and ok then
+     self.review={name=completed.name,text=result.stdout}; self.review_scroll=1; self.confirm={action="install",name=completed.name}; self.notice=tr(C.language,"review_hint")
+    else self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180); if not C.reduce_motion then self.particles:burst(.5,.45,14,ok and "success" or "error") end; self.review=nil
+     self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=completed.name,until_at=u.monotonic()+1.1,
+      known=tonumber(completed.progress_total)~=nil and tonumber(completed.progress_total)>0,
+      current=ok and tonumber(completed.progress_total) or completed.progress_bytes,total=completed.progress_total}
+     if completed.action=="prepare" then self.install_queue=nil end
+     if completed.action=="remove" or completed.action=="remove-many" then self.selected={}; if ok and self.tab==5 then self:loadtab() end end
+     if ok and self.tab==6 and completed.action~="prepare" then self:loadtab() end
+     if completed.action=="clean-cache" then self:loadtab() end
+     if completed.action=="install" and ok and self.install_queue and #self.install_queue>0 then local nextname=table.remove(self.install_queue,1); self.confirm={action="prepare",name=nextname}; self.notice="Next selected package: inspect "..nextname.."? Y/N" elseif completed.action=="install" then self.install_queue=nil end
+    end
    end
-   self.activejob=nil
   elseif result and result.running then self.notice=self.activejob.action.." "..self.activejob.name.." … (C cancels)" end
  end
 end
@@ -101,29 +111,48 @@ function App:render()
  if not self.renderer then self.renderer=require("renderer").new(self,C) end
  self.renderer:draw(self)
 end
-function App:ask(message) self.notice=message; self:render(); termmod:leave(); io.write("\n"..message.." "); local x=io.read("*l"); local ok=termmod:enter(); if not ok then return nil end; return x end
-function App:finish_privileged(item,result)
- local ok,msg=installer.finish(item.action,item.name,result); self.review=nil
- self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180)
- self.completed_operation={state=ok and "COMPLETE" or "FAILED",name=item.name,until_at=u.monotonic()+1.1,known=false,current=0,total=0}
- if item.action=="install" then
-  if ok and self.install_queue and #self.install_queue>0 then
-   local nextname=table.remove(self.install_queue,1); self.confirm={action="prepare",name=nextname}; self.notice="Next selected package: inspect "..nextname.."? Y/N"
-  else self.install_queue=nil end
- end
- if ok and (item.action=="remove" or item.action=="remove-many") then self.selected={}; if self.tab==5 then self:loadtab() end end
- if ok and self.tab==6 and item.action~="prepare" then self:loadtab() end
- if item.action=="clean-cache" then self:loadtab() end
+function App:phase_error(completed,result)
+ local action=completed.action; if not action or action=="build" or action=="install-deps" or action=="install-package" then action="install" end
+ local _,msg=installer.finish(action,completed.name,result); self.install_phase=nil
+ self.notice=tr(C.language,"error").." "..tostring(msg):sub(1,180)
+ self.completed_operation={state="FAILED",name=completed.name,until_at=u.monotonic()+1.1,known=false,current=0,total=0}
 end
-function App:run_privileged(item,cmd)
- if not self.terminal then self.notice="Interactive terminal required for privileged operations"; return true end
- self.terminal:leave()
- local called,result=pcall(installer.run_privileged,item.action,item.name,cmd)
- if not called then result={code=1,stdout="",stderr=tostring(result)} end
- local entered,enter_err=self.terminal:enter()
- if not entered then self.notice=tr(C.language,"tty_error")..tostring(enter_err) end
- self:finish_privileged(item,result)
- return true
+function App:start_build(name)
+ local cmd,err=installer.command("build",name,nil,true)
+ if not cmd then self:phase_error({name=name},{code=1,stderr=err}); return end
+ local id,e=self.jobs:start(cmd,{label="build "..name,max_output=installer.review_max_output})
+ if not id then self:phase_error({name=name},{code=1,stderr=e}); return end
+ self.activejob={id=id,action="build",name=name,started_at=u.monotonic()}; self.notice="build "..name.." started"
+end
+function App:start_final_install(name,password)
+ local cmd,err=installer.command("install-package",name,nil,true)
+ if not cmd then self:phase_error({name=name},{code=1,stderr=err}); return end
+ local id,e=self.jobs:start(cmd,{label="install "..name,sudo_password=password,sudo_selective=true,max_output=installer.review_max_output})
+ if not id then self:phase_error({name=name},{code=1,stderr=e}); return end
+ self.install_phase=nil; self.activejob={id=id,action="install",name=name,started_at=u.monotonic()}; self.notice="install "..name.." started"
+end
+function App:begin_install(item)
+ local deps,err=installer.dependencies(item.name)
+ if not deps then self.notice=tr(C.language,"error").." "..tostring(err):sub(1,180); self.install_phase=nil; return end
+ self.review=nil; self.install_phase={deps=deps}
+ if #deps>0 then self:prompt_sudo({action="install-deps",name=item.name,deps=deps}) else self:start_build(item.name) end
+end
+function App:prompt_sudo(item)
+ self.completed_operation=nil; if item.action~="install-deps" then self.install_phase=nil end
+ self.sudo_prompt={action=item.action,name=item.name,deps=item.deps,job_action=item.job_action,password=""}
+ self.notice="Sudo password: [hidden]"
+end
+function App:start_sudo_prompt(password)
+ local prompt=self.sudo_prompt; if not prompt then return end
+ if password=="" then self.notice="Enter your sudo password"; return end
+ self.sudo_prompt=nil
+ local action=prompt.action; local job_action=prompt.job_action or action
+ local cmd,err=installer.command(action,prompt.name,prompt.deps,true)
+ if not cmd then self:phase_error({name=prompt.name,action=action},{code=1,stderr=err}); return end
+ local id,e=self.jobs:start(cmd,{label=job_action.." "..prompt.name,sudo_password=password,sudo_selective=(action=="install-package"),max_output=installer.review_max_output})
+ if not id then self:phase_error({name=prompt.name,action=action},{code=1,stderr=e}); return end
+ if action=="install-deps" and self.install_phase then self.install_phase.password=password end
+ self.activejob={id=id,action=job_action,name=prompt.name,started_at=u.monotonic()}; self.notice=job_action.." "..prompt.name.." started"
 end
 function App:action(key,meta)
  if key=="MODIFIED" and meta then
@@ -134,18 +163,27 @@ function App:action(key,meta)
   else key=meta.key=="SPACE" and " " or meta.key end
  end
  if key=="QUIT" then return false end
+ if self.sudo_prompt then
+  if key=="ESC" then self.sudo_prompt=nil; self.install_phase=nil; self.review=nil; self.install_queue=nil; self.notice=tr(C.language,"cancelled")
+  elseif key=="ENTER" then self:start_sudo_prompt(self.sudo_prompt.password)
+  elseif key=="BACKSPACE" then self.sudo_prompt.password=utf8_backspace(self.sudo_prompt.password)
+  elseif #key==1 then self.sudo_prompt.password=self.sudo_prompt.password..key end
+  return true
+ end
  if self.confirm then
   if self.review and (key=="w" or key=="W" or key=="UP") then self.review_scroll=math.max(1,(self.review_scroll or 1)-1)
   elseif self.review and (key=="s" or key=="S" or key=="DOWN") then self.review_scroll=(self.review_scroll or 1)+1
   elseif key=="ESC" or key=="n" or key=="N" then self.notice=tr(C.language,"cancelled"); self.confirm=nil; self.review=nil; self.install_queue=nil
   elseif key=="y" or key=="Y" or key=="s" or key=="S" then
    local item=self.confirm; self.confirm=nil
-   local cmd,err=installer.command(item.action,item.name)
-   if not cmd then self.notice=tostring(err)
-   elseif item.action~="prepare" then self:run_privileged(item,cmd)
+   if item.action=="install" then self:begin_install(item)
+   elseif item.action~="prepare" then self:prompt_sudo(item)
    else
-    local job_opts={label=item.action.." "..item.name,max_output=installer.review_max_output}; local id,e=self.jobs:start(cmd,job_opts)
-    if id then self.activejob={id=id,action=item.action,name=item.name,started_at=u.monotonic(),total_path=installer.progress_paths(item.name),archive_path=installer.archive_path(item.name)}; self.notice=item.action.." "..item.name.." started" else self.notice=tostring(e) end
+    local cmd,err=installer.command("prepare",item.name)
+    if not cmd then self.notice=tostring(err) else
+     local job_opts={label=item.action.." "..item.name,max_output=installer.review_max_output}; local id,e=self.jobs:start(cmd,job_opts)
+     if id then self.activejob={id=id,action=item.action,name=item.name,started_at=u.monotonic(),total_path=installer.progress_paths(item.name),archive_path=installer.archive_path(item.name)}; self.notice=item.action.." "..item.name.." started" else self.notice=tostring(e) end
+    end
    end
   end; return true
  end
@@ -177,6 +215,6 @@ function App:run()
  if os.execute("test \"$(id -u)\" = 0") == true then io.stderr:write(tr(C.language,"root").."\n") end
  local t=termmod.new(); local ok,e=t:enter(); if not ok then io.stderr:write("MOMMAUR needs an interactive terminal: "..tostring(e).."\n"); return end; self.terminal=t
  local success,err=xpcall(function() self:loadtab(); local alive=true; while alive do local before=u.monotonic(); if not C.reduce_motion then self.anim:update(before); self.particles:update(self.anim.dt) end; if not self.last_poll or before-self.last_poll>=0.1 then self.last_poll=before; self:poll() end; self:render(); local key,meta=t:read(); if key then alive=self:action(key,meta) end; local wait=1/(self.anim.fps or 30)-(u.monotonic()-before); if wait>0 then os.execute("sleep "..string.format("%.4f",wait)) end end end,debug.traceback)
- self.jobs:shutdown(); t:leave(); if not success then io.stderr:write("\nMOMMAUR error: "..tostring(err).."\n") end
+ self.sudo_prompt=nil; self.install_phase=nil; self.jobs:shutdown(); t:leave(); if not success then io.stderr:write("\nMOMMAUR error: "..tostring(err).."\n") end
 end
 return App

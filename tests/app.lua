@@ -27,24 +27,26 @@ assert(app:action("n")); assert(app.confirm==nil)
 local select_key=assert(input.modified("[32;6u")); assert(app:action("MODIFIED",select_key)); assert(app.selected.demo)
 local install_key=assert(input.modified("[13;8u")); assert(app:action("MODIFIED",install_key)); assert(app.install_queue and app.confirm.name=="demo")
 local installer=require("installer")
-local old_run,old_finish,old_terminal=installer.run_privileged,installer.finish,app.terminal
-local routed,leaves,enters
-installer.run_privileged=function(action,name) routed=action..":"..name; return {code=0,stdout="ok",stderr=""} end
-installer.finish=function() return true,"ok" end
-app.terminal={leave=function() leaves=(leaves or 0)+1 end,enter=function() enters=(enters or 0)+1; return true end}
-app.confirm={action="install",name="demo"}; app.review=nil; app.install_queue=nil; app.tab=2
-assert(app:action("y")); assert(routed=="install:demo" and leaves==1 and enters==1,"privileged actions must use the foreground TTY path")
-installer.run_privileged,installer.finish,app.terminal=old_run,old_finish,old_terminal
-app.confirm=nil; app.completed_operation=nil
-local unsupported=installer.run_privileged("prepare","safe-name"); assert(unsupported.code~=0 and unsupported.stderr:find("unsupported",1,true))
+local old_dependencies,old_start_build=installer.dependencies,app.start_build
+installer.dependencies=function() return {"foo"} end
+app:begin_install({name="demo"}); assert(app.sudo_prompt and app.sudo_prompt.action=="install-deps","install must prompt inside the TUI")
+app.sudo_prompt.password="secret"; app:action("BACKSPACE"); assert(app.sudo_prompt.password=="secre","password backspace must edit only the hidden prompt")
+app:action("ESC"); assert(not app.sudo_prompt and not app.notice:find("secret",1,true),"cancelling must clear the hidden password")
+installer.dependencies=function() return {} end; local built
+app.start_build=function(_,name) built=name end
+app:begin_install({name="demo"}); assert(built=="demo","packages without dependencies must go directly to build")
+installer.dependencies,app.start_build=old_dependencies,old_start_build
+app.sudo_prompt=nil; app.install_phase=nil; app.completed_operation=nil
+local raw_remove=assert(installer.command("remove","demo",nil,true)); assert(not raw_remove:find("sudo",1,true),"privileged job commands must be raw pacman commands")
 assert(installer.command("prepare","safe-name")); assert(not installer.command("prepare","x;id"))
 local download=assert(installer.command("prepare","safe-name")); assert(download:find("snapshot/safe%-name.tar.gz") and download:find("content%-length") and download:find("tar %-xzf")); assert(os.execute("sh -n -c "..require("util").quote(download)))
 assert(installer.archive_path("safe-name"):match("safe%-name%.tar%.gz$")); assert(installer.progress_paths("safe-name"):match("safe%-name%.total$"))
 local util=require("util"); local archive=os.tmpname(); local total=archive..".total"; assert(util.write(archive,string.rep("x",42891))); assert(util.write(total,"100000\n")); app.activejob={id=-999,action="prepare",name="fixture",archive_path=archive,total_path=total,progress_checked=0}; app:poll(); assert(math.abs(app.activejob.progress-42.891)<1e-9,"operation progress must come from the received file byte count"); assert(app.activejob.progress_bytes==42891 and app.activejob.progress_total==100000,"renderer must receive real byte counts"); os.remove(archive); os.remove(total); app.activejob=nil
-local build=assert(installer.command("install","safe-name")); assert(build:find("makepkg",1,true) and build:find("sudo -n pacman -U",1,true) and build:find('id -u',1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
+local build=assert(installer.command("build","safe-name",nil,true)); assert(build:find("makepkg",1,true) and build:find("--nodeps",1,true) and not build:find("sudo",1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
+local package=assert(installer.command("install-package","safe-name",nil,true)); assert(package:find("mommaur_sudo pacman -U",1,true) and not package:find("sudo -n",1,true) and not package:find("sudo makepkg",1,true)); assert(os.execute("sh -n -c "..require("util").quote(package)))
 local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))
 assert(not installer.command("remove-many","one;rm"))
-assert(build:find("PACMAN_AUTH=(sudo -n)",1,true),"makepkg must use noninteractive sudo without invalidating credentials")
+assert(not installer.command("install","safe-name"),"the unsafe composite install command must not remain available")
 assert(installer.review_max_output>262144,"PKGBUILD review output must fit the allowed maximum")
 local finished,message=installer.finish("prepare","safe-name",nil); assert(finished==false and message=="operation failed","missing job results must fail cleanly")
 print("Application and installer flow tests passed")

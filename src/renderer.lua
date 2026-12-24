@@ -105,9 +105,9 @@ function Renderer:normal(canvas,app)
  canvas:text(2,h-1,safe(string.format(tr(C.language,"controls"),alternatives)),dim,nil,w-4)
 end
 function Renderer:operation(canvas,app,completed)
- local T=self.theme; local w,h=canvas.w,canvas.h; local job=app.activejob; local state,label,known,current,total,status
+ local T=self.theme; local w,h=canvas.w,canvas.h; local job=app.activejob or app.sudo_prompt; local state,label,known,current,total,status
  if job then
-  state=({prepare="DOWNLOAD",install="INSTALL",remove="REMOVE",["remove-many"]="REMOVE",["clean-cache"]="CACHE"})[job.action] or "OPERATION"; label=job.name
+  state=({prepare="DOWNLOAD",build="BUILD",["install-deps"]="DEPS",["install-package"]="INSTALL",install="INSTALL",remove="REMOVE",["remove-many"]="REMOVE",["clean-cache"]="CACHE"})[job.action] or "OPERATION"; label=job.name
   known=tonumber(job.progress_total)~=nil and tonumber(job.progress_total)>0; current=tonumber(job.progress_bytes) or 0; total=tonumber(job.progress_total) or 0; status="running"
  else
   state=completed.state; label=completed.name; known=completed.known==true; current=completed.current or 0; total=completed.total or 0; status=state=="COMPLETE" and "done" or "error"
@@ -117,7 +117,7 @@ function Renderer:operation(canvas,app,completed)
  local detail=known and (string.format("%d / %d bytes",current,total)) or "Content-Length unavailable · indeterminate"; local detail_y=cy+math.floor(rx*.48)+2; if detail_y>h-3 then detail_y=cy+3 end
  local entrance=job and job.started_at and Easing.ease_out(clamp((u.monotonic()-job.started_at)/.45,0,1)) or 1
  self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
- local hint=job and "C cancels · real transferred bytes" or "Operation finished · Mommy is here"
+ local hint=app.sudo_prompt and "Sudo password: [hidden] · Enter confirms · Esc cancels" or (job and "C cancels · real transferred bytes" or "Operation finished · Mommy is here")
  canvas:text(2,h-2,safe(hint),T:fg(T.colors.mist),nil,w-4)
 end
 function Renderer:events(canvas,app)
@@ -132,7 +132,7 @@ function Renderer:draw(app)
  local now=u.monotonic(); local dt=now-(self.last or now); self.last=now; self:update(dt,app)
  if app.completed_operation and app.completed_operation.until_at<=now then app.completed_operation=nil end
  self.atmosphere:draw(self.canvas)
- if app.activejob or app.completed_operation then self:operation(self.canvas,app,app.completed_operation) else self:normal(self.canvas,app) end
+ if app.activejob or app.sudo_prompt or app.completed_operation then self:operation(self.canvas,app,app.completed_operation) else self:normal(self.canvas,app) end
  self:events(self.canvas,app); io.write(self.canvas:render()); io.flush()
 end
 return Renderer

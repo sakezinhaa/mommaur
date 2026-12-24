@@ -2,16 +2,10 @@
 """Exercise AUR install commands with isolated makepkg/sudo/pacman fixtures."""
 import os
 from pathlib import Path
-import fcntl
-import pty
-import select
-import struct
 import subprocess
 import tempfile
 import textwrap
 import tarfile
-import termios
-import time
 
 ROOT = Path(__file__).resolve().parent.parent
 LUA = os.environ.get("LUA", "lua")
@@ -20,40 +14,6 @@ LUA = os.environ.get("LUA", "lua")
 def write_executable(path: Path, content: str) -> None:
     path.write_text(textwrap.dedent(content).lstrip("\n"), encoding="utf-8")
     path.chmod(0o755)
-
-
-def run_pty(argv, env):
-    master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
-    proc = subprocess.Popen(argv, env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
-    os.close(slave)
-    data = bytearray()
-    deadline = time.monotonic() + 20
-    try:
-        while proc.poll() is None and time.monotonic() < deadline:
-            ready, _, _ = select.select([master], [], [], 0.05)
-            if ready:
-                try:
-                    data.extend(os.read(master, 65536))
-                except OSError:
-                    break
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        while True:
-            ready, _, _ = select.select([master], [], [], 0.02)
-            if not ready:
-                break
-            try:
-                data.extend(os.read(master, 65536))
-            except OSError:
-                break
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        os.close(master)
-    return proc.returncode, bytes(data)
 
 
 def main() -> None:
@@ -74,24 +34,33 @@ def main() -> None:
 
         write_executable(bindir / "makepkg", r"""
             #!/bin/sh
-            config=; prev=
-            for arg in "$@"; do [ "$prev" = '--config' ] && config=$arg; prev=$arg; done
             case " $* " in
+              *' --printsrcinfo '*)
+                printf 'pkgbase = demo\ndepends = foo>=1.0\nmakedepends = bar\ncheckdepends = baz\noptdepends = ignored\n'
+                ;;
               *' --packagelist '*)
                 printf '%s\n' "$FAKE_DIR/demo package's-1.pkg.tar.zst" "$FAKE_DIR/demo second-1.pkg.tar.zst" "$FAKE_DIR/missing-debug.pkg.tar.zst"
                 if [ "${FAKE_MODE:-}" = empty ]; then : > "$FAKE_DIR/empty-mode"; fi
                 ;;
-              *)
-                grep -F 'PACMAN_AUTH=(sudo -n)' "$config" >/dev/null || exit 90
+              *' --nodeps '*)
                 if [ "${FAKE_MODE:-}" != empty ]; then
                   : > "$FAKE_DIR/demo package's-1.pkg.tar.zst"
                   : > "$FAKE_DIR/demo second-1.pkg.tar.zst"
                 fi
                 ;;
+              *)
+                echo "unexpected makepkg args: $*" >&2; exit 90
+                ;;
             esac
         """)
         write_executable(bindir / "sudo", r"""
             #!/bin/sh
+            if [ "$1" = '-S' ]; then
+              IFS= read -r password || exit 91
+              [ "$password" = "$FAKE_EXPECTED_PASSWORD" ] || { echo 'authentication failed' >&2; exit 1; }
+              shift; [ "$1" = '--' ] && shift
+              exec "$@"
+            fi
             printf 'sudo %s\n' "$*" >> "$FAKE_LOG"
             [ "$1" = '-v' ] && exit "${FAKE_SUDO_AUTH_RC:-0}"
             [ "$1" = '-n' ] && shift
@@ -111,96 +80,160 @@ def main() -> None:
             XDG_DATA_HOME=str(data), HOME=str(root), TMPDIR=str(tmpdir),
             FAKE_DIR=str(build), FAKE_LOG=str(log),
         )
-        lua_code = "package.path='./src/?.lua;'..package.path; print(assert(require('installer').command('install','demo')))"
-        command = subprocess.run([LUA, "-e", lua_code], cwd=ROOT, env=env,
-                                 check=True, capture_output=True, text=True).stdout.strip()
-        result = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True)
+        initial_build_code = (
+            "package.path='./src/?.lua;'..package.path; "
+            "print(assert(require('installer').command('build','demo',nil,true)))"
+        )
+        initial_build_command = subprocess.run([LUA, "-e", initial_build_code], cwd=ROOT, env=env,
+                                               check=True, capture_output=True, text=True).stdout.strip()
+        package_code = (
+            "package.path='./src/?.lua;'..package.path; "
+            "print(assert(require('installer').command('install-package','demo',nil,true)))"
+        )
+        package_command = subprocess.run([LUA, "-e", package_code], cwd=ROOT, env=env,
+                                         check=True, capture_output=True, text=True).stdout.strip()
+        package_command = "mommaur_sudo() { \"$@\"; }; " + package_command
+        assert package_command.count("mommaur_sudo pacman -U") == 1
+        assert package_command.index("makepkg --packagelist") < package_command.index("mommaur_sudo pacman -U")
+        built = subprocess.run(["sh", "-c", initial_build_command], env=env,
+                               capture_output=True, text=True)
+        assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
+        result = subprocess.run(["sh", "-c", package_command], env=env, capture_output=True, text=True)
         assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
         commands = log.read_text(encoding="utf-8")
-        assert "PACMAN_AUTH" not in commands  # the fixture validates the config internally
+        assert "sudo" not in commands
         assert str(first) in commands and str(second) in commands
         assert str(missing) not in commands
-        assert "sudo -k" not in commands
         assert not list(tmpdir.iterdir()), "temporary makepkg config was not cleaned"
 
         # A list containing only files which were not produced must fail closed.
         first.unlink(); second.unlink(); log.unlink()
         env["FAKE_MODE"] = "empty"
-        result = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True)
+        built = subprocess.run(["sh", "-c", initial_build_command], env=env,
+                               capture_output=True, text=True)
+        assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
+        result = subprocess.run(["sh", "-c", package_command], env=env, capture_output=True, text=True)
         assert result.returncode != 0, "empty package output must not invoke pacman"
         assert "without producing an installable package file" in result.stderr
         assert not log.exists() or "pacman" not in log.read_text(encoding="utf-8")
         assert not list(tmpdir.iterdir()), "failure path left temporary files"
 
-        # Privileged operations use the foreground executor so sudo can use
-        # the user's TTY timestamp instead of a detached job session.
         env.pop("FAKE_MODE", None)
-        if log.exists():
-            log.unlink()
-        foreground_code = (
+
+        # Dependency metadata is parsed without privileged execution.
+        deps_code = (
             "package.path='./src/?.lua;'..package.path; "
-            "local r=require('installer').run_privileged('install','demo'); "
-            "assert(r.code==0,tostring(r.stderr)..tostring(r.stdout)); print('foreground install ok')"
+            "local d=assert(require('installer').dependencies('demo')); "
+            "assert(#d==3 and d[1]=='foo' and d[2]=='bar' and d[3]=='baz'); "
+            "print(table.concat(d,','))"
         )
-        foreground = subprocess.run([LUA, "-e", foreground_code], cwd=ROOT, env=env,
-                                    capture_output=True, text=True)
-        assert foreground.returncode == 0, (foreground.returncode, foreground.stdout, foreground.stderr)
+        deps = subprocess.run([LUA, "-e", deps_code], cwd=ROOT, env=env,
+                              capture_output=True, text=True)
+        assert deps.returncode == 0, (deps.returncode, deps.stdout, deps.stderr)
+        assert deps.stdout.strip() == "foo,bar,baz"
+        raw_deps_code = (
+            "package.path='./src/?.lua;'..package.path; "
+            "print(assert(require('installer').command('install-deps','demo',{'foo','bar','baz'},true)))"
+        )
+        raw_deps = subprocess.run([LUA, "-e", raw_deps_code], cwd=ROOT, env=env,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        assert "pacman -S" in raw_deps and "sudo" not in raw_deps
+        assert subprocess.run(["sh", "-n", "-c", raw_deps]).returncode == 0
+
+        build_code = (
+            "package.path='./src/?.lua;'..package.path; "
+            "print(assert(require('installer').command('build','demo',nil,true)))"
+        )
+        build_command = subprocess.run([LUA, "-e", build_code], cwd=ROOT, env=env,
+                                       check=True, capture_output=True, text=True).stdout.strip()
+        built = subprocess.run(["sh", "-c", build_command], env=env,
+                               capture_output=True, text=True)
+        assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
+        assert first.exists() and second.exists(), (built.stdout, built.stderr, list(build.iterdir()))
+        assert not list(tmpdir.iterdir()), "build temporary config was not cleaned"
+
+        # The final package command runs in a detached job, but sudo receives
+        # the password through a private FIFO and sudo -S, never through argv,
+        # environment, a password file, or job logs.
+        env["FAKE_EXPECTED_PASSWORD"] = "secret"
+        env["TEST_JOB_ROOT"] = str(root / "privileged-jobs")
+        privileged_code = r"""package.path='./src/?.lua;'..package.path
+local i=require('installer'); local Jobs=require('jobs'); local j=Jobs.new({root=os.getenv('TEST_JOB_ROOT')})
+local function wait(id) for _=1,500 do local r=assert(j:poll(id)); if not r.running then return r end; os.execute('sleep 0.01') end; error('timeout') end
+local function clean(id) for _=1,200 do if j:cleanup(id) then return end; os.execute('sleep 0.01') end; error('cleanup timeout') end
+local cmd=assert(i.command('install-package','demo',nil,true))
+local id=assert(j:start(cmd,{sudo_password='secret',sudo_selective=true,label='final install'})); local r=wait(id)
+assert(r.code==0,r.stderr..r.stdout); assert(not r.stdout:find('secret',1,true) and not r.stderr:find('secret',1,true)); clean(id)
+local bad=assert(j:start(cmd,{sudo_password='wrong',sudo_selective=true,label='bad auth'})); local br=wait(bad)
+assert(br.code~=0); assert(not br.stdout:find('secret',1,true) and not br.stderr:find('secret',1,true)); clean(bad)
+local cases={
+ {action='remove',name='demo'},
+ {action='remove-many',name='one,two'},
+ {action='clean-cache',name=nil},
+}
+for _,case in ipairs(cases) do
+ local cmd=assert(i.command(case.action,case.name,nil,true))
+ local id=assert(j:start(cmd,{sudo_password='secret',label=case.action})); local r=wait(id)
+ assert(r.code==0,r.stderr..r.stdout); clean(id)
+end
+print('PRIVILEGED_JOBS_OK')"""
+        privileged = subprocess.run([LUA, "-e", privileged_code], cwd=ROOT, env=env,
+                                    capture_output=True, text=True, timeout=45)
+        assert privileged.returncode == 0, (privileged.returncode, privileged.stdout, privileged.stderr)
+        assert "PRIVILEGED_JOBS_OK" in privileged.stdout
         commands = log.read_text(encoding="utf-8")
-        assert "sudo -v" in commands and "pacman" in commands and " -U " in commands
-        assert "sudo -k" not in commands
+        assert commands.count("<-U>") == 1, commands
+        assert "<-Rns>" in commands and "<-Sc>" in commands, commands
+        assert "secret" not in privileged.stdout and "secret" not in privileged.stderr and "secret" not in commands
+        assert not list((root / "privileged-jobs").glob("*.password"))
+        env.pop("FAKE_EXPECTED_PASSWORD", None)
+        env.pop("TEST_JOB_ROOT", None)
 
-        if log.exists():
-            log.unlink()
-        env["FAKE_SUDO_AUTH_RC"] = "1"
-        denied_code = (
+        history_env = env.copy()
+        history_env["XDG_DATA_HOME"] = str(root / "history-data")
+        history_code = (
             "package.path='./src/?.lua;'..package.path; "
-            "local r=require('installer').run_privileged('install','demo'); "
-            "assert(r.code~=0); assert(r.stderr:find('authentication failed',1,true)); print('auth guard ok')"
+            "assert(require('history').add('install','demo','success','first\\nsecond'))"
         )
-        denied = subprocess.run([LUA, "-e", denied_code], cwd=ROOT, env=env,
-                                capture_output=True, text=True)
-        env.pop("FAKE_SUDO_AUTH_RC", None)
-        assert denied.returncode == 0, (denied.returncode, denied.stdout, denied.stderr)
-        assert not log.exists() or "pacman" not in log.read_text(encoding="utf-8")
+        history_result = subprocess.run([LUA, "-e", history_code], cwd=ROOT, env=history_env,
+                                        capture_output=True, text=True)
+        assert history_result.returncode == 0, history_result.stderr
+        history_line = (root / "history-data" / "mommaur" / "history.log").read_text(encoding="utf-8").rstrip("\n")
+        assert len(history_line.split("\t")) == 5, history_line
+        assert history_line.split("\t")[4] == "first second"
 
-        # A per-TTY sudo fixture proves that the foreground child retains
-        # the timestamp established by sudo -v; detached jobs cannot pass it.
-        tty_bin = root / "tty-bin"
-        tty_bin.mkdir()
-        tty_marker = root / "tty-marker"
-        tty_log = root / "tty-commands.log"
-        write_executable(tty_bin / "sudo", r"""
-            #!/bin/sh
-            if [ "$1" = '-v' ]; then
-              tty_name=$(tty) || exit 1
-              printf '%s\n' "$tty_name" > "$FAKE_SUDO_TTY"
-              exit 0
-            fi
-            if [ "$1" = '-n' ]; then
-              shift
-              tty_name=$(tty) || { echo 'sudo: a password is required' >&2; exit 1; }
-              [ "$(cat "$FAKE_SUDO_TTY" 2>/dev/null)" = "$tty_name" ] || { echo 'sudo: a password is required' >&2; exit 1; }
-              exec "$@"
-            fi
-            exit 1
-        """)
-        write_executable(tty_bin / "pacman", r"""
-            #!/bin/sh
-            printf 'pacman %s\n' "$*" >> "$FAKE_LOG"
-            exit 0
-        """)
-        tty_env = env.copy()
-        tty_env.update(PATH=str(tty_bin) + os.pathsep + env["PATH"],
-                       FAKE_SUDO_TTY=str(tty_marker), FAKE_LOG=str(tty_log), TERM="xterm")
-        tty_code = (
-            "package.path='./src/?.lua;'..package.path; "
-            "local r=require('installer').run_privileged('remove','demo'); "
-            "assert(r.code==0,r.stderr..r.stdout); print('TTY_SUDO_OK')"
-        )
-        tty_rc, tty_output = run_pty([LUA, "-e", tty_code], tty_env)
-        assert tty_rc == 0, (tty_rc, tty_output)
-        assert b"TTY_SUDO_OK" in tty_output
-        assert "pacman -Rns" in tty_log.read_text(encoding="utf-8")
+        # Full TUI state flow: hidden prompt -> dependencies -> build -> install.
+        state_data = root / "state data"
+        state_build = state_data / "mommaur" / "build" / "demo"
+        state_build.mkdir(parents=True)
+        (state_build / "PKGBUILD").write_text("pkgname=demo\n", encoding="utf-8")
+        state_log = root / "state-commands.log"
+        state_env = env.copy()
+        state_env.update(XDG_DATA_HOME=str(state_data), FAKE_DIR=str(state_build),
+                         FAKE_LOG=str(state_log), FAKE_EXPECTED_PASSWORD="secret",
+                         TEST_JOB_ROOT=str(root / "state-jobs"))
+        state_code = r"""package.path='./src/?.lua;'..package.path
+local App=require('app').new(); local Jobs=require('jobs'); local app=App
+app.jobs=Jobs.new({root=os.getenv('TEST_JOB_ROOT')}); app.tab=2; app.install_queue=nil; app.review=nil
+app.confirm={action='install',name='demo'}; assert(app:action('y'))
+assert(app.sudo_prompt and app.sudo_prompt.action=='install-deps')
+app.sudo_prompt.password='secret'; assert(app:action('ENTER')); assert(app.activejob and app.activejob.action=='install-deps')
+local deadline=os.time()+30
+while os.time()<deadline do
+ app:poll(); if not app.activejob and not app.sudo_prompt then break end; os.execute('sleep 0.02')
+end
+assert(not app.activejob and not app.sudo_prompt,'install flow did not finish')
+assert(#require('history').list()>0,'missing install history'); print('STATE_FLOW_OK')"""
+        state_result = subprocess.run([LUA, "-e", state_code], cwd=ROOT, env=state_env,
+                                      capture_output=True, text=True, timeout=45)
+        assert state_result.returncode == 0, (state_result.returncode, state_result.stdout, state_result.stderr)
+        assert "STATE_FLOW_OK" in state_result.stdout
+        state_commands = state_log.read_text(encoding="utf-8")
+        state_history = (state_data / "mommaur" / "history.log").read_text(encoding="utf-8").rstrip("\n")
+        assert "<foo> <bar> <baz>" in state_commands and "<-U>" in state_commands, (state_commands, state_history, state_result.stdout, state_result.stderr)
+        assert "secret" not in state_result.stdout and "secret" not in state_result.stderr and "secret" not in state_commands
+        assert not list((root / "state-jobs").glob("*.password"))
+        assert len(state_history.split("\t")) == 5 and "\tsuccess\t" in state_history
 
         # Prepare runs inside a noclobber job worker.  A stale progress file
         # must be replaceable, while a pre-existing symlink must never be
@@ -263,7 +296,7 @@ def main() -> None:
         assert victim.read_text(encoding="utf-8") == "do not overwrite"
         assert not total.is_symlink() and total.read_text(encoding="utf-8").strip() == str(archive.stat().st_size)
 
-    print("AUR install command integration tests passed: install, foreground sudo, auth guard, prepare, noclobber, stale progress, symlink safety")
+    print("AUR install command integration tests passed: dependencies, build, privileged sudo jobs, auth guard, prepare, noclobber, stale progress, symlink safety")
 
 
 if __name__ == "__main__":

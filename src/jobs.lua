@@ -84,31 +84,60 @@ local function process_owned(pid,uid)
 end
 function M:start(command,opts)
  assert(type(command)=="string" and command~="","command required"); opts=opts or {}
+ local password=opts.sudo_password; opts.sudo_password=nil
+ local selective=opts.sudo_selective; opts.sudo_selective=nil
+ if password~=nil and type(password)~="string" then return nil,"sudo password must be text" end
  local valid,e=M.ensure_root(self.root,self.uid); if not valid then return nil,"unsafe job directory: "..tostring(e) end
  local clean,ce=M.cleanup_old(self.root,self.uid,1440); if not clean then return nil,"cannot clean stale jobs: "..tostring(ce) end
  self.seq=self.seq+1
  local nonce=table.concat({os.time(),math.floor(u.monotonic()*1000000),self.seq,math.random(100000000,999999999)},"-")
  local id=self.seq; local base=self.root.."/job-"..nonce; local ready=base..".ready"; local out=base..".out"; local errpath=base..".err"; local status=base..".status"; local cancel=base..".cancel"
- -- Create the output files before announcing readiness.  Noclobber makes
+ local fifo,run_command; local read_password=""; local sudo_function=""
+ if password~=nil then
+  fifo=base..".password"; run_command=command
+  local made=os.execute("mkfifo -m 600 "..u.quote(fifo).." 2>/dev/null")
+  if made~=true and made~=0 then return nil,"could not create private sudo pipe" end
+  read_password="IFS= read -r mommaur_password < "..u.quote(fifo).." || exit 125; rm -f "..u.quote(fifo).."; "
+  sudo_function="mommaur_sudo() { printf '%s\\n' \"$mommaur_password\" | sudo -S -- \"$@\"; }; "
+  if not selective then run_command="mommaur_sudo sh -c "..u.quote(command) end
+ else run_command=command end
+ -- Create output files before announcing readiness. Noclobber makes
  -- pre-existing files and symlinks fail closed; append mode then lets the
  -- command write to the files created by this worker.
- local worker="set -C; umask 077; : >"..u.quote(out).." || exit 125; : >"..u.quote(errpath).." || exit 125; printf '%s\\n' \"$$\" >"..u.quote(ready).." || exit 125; trap 'rc=$?; printf \"%s\\n\" \"$rc\" >"..u.quote(status).."; exit' EXIT HUP INT TERM; ( "..command.." ) >>"..u.quote(out).." 2>>"..u.quote(errpath).."; rc=$?; trap - EXIT; printf '%s\\n' \"$rc\" >"..u.quote(status).." || exit 125; exit \"$rc\""
+ local worker="set -C; umask 077; : >"..u.quote(out).." || exit 125; : >"..u.quote(errpath).." || exit 125; printf '%s\\n' \"$$\" >"..u.quote(ready).." || exit 125; trap 'rc=$?; printf \"%s\\n\" \"$rc\" >"..u.quote(status).."; exit' EXIT HUP INT TERM; "..read_password..sudo_function.."( "..run_command.." ) >>"..u.quote(out).." 2>>"..u.quote(errpath).."; rc=$?; trap - EXIT; printf '%s\\n' \"$rc\" >"..u.quote(status).." || exit 125; exit \"$rc\""
  local launch="setsid sh -c "..u.quote(worker).." </dev/null >/dev/null 2>&1 &"
- local ok=os.execute("sh -c "..u.quote(launch)); if ok==nil or ok==false then return nil,"failed to launch setsid worker" end
+ local ok=os.execute("sh -c "..u.quote(launch)); if ok==nil or ok==false then if fifo then os.remove(fifo) end; return nil,"failed to launch setsid worker" end
  local pid_text
  for _=1,50 do
-  local inspected,inspect_err=M.inspect_file(ready,self.uid,true); if not inspected then return nil,"unsafe worker handshake: "..tostring(inspect_err) end
+  local inspected,inspect_err=M.inspect_file(ready,self.uid,true); if not inspected then if fifo then os.remove(fifo) end; return nil,"unsafe worker handshake: "..tostring(inspect_err) end
   pid_text=u.trim(u.read(ready) or ""); if pid_text~="" then break end
   os.execute("sleep 0.01")
  end
- if not pid_text or not pid_text:match("^%d+$") then return nil,"worker PID handshake failed" end
- local pid=tonumber(pid_text); if not pid or pid<=1 then return nil,"worker PID handshake failed" end
+ if not pid_text or not pid_text:match("^%d+$") then if fifo then os.remove(fifo) end; return nil,"worker PID handshake failed" end
+ local pid=tonumber(pid_text); if not pid or pid<=1 then if fifo then os.remove(fifo) end; return nil,"worker PID handshake failed" end
  local alive=os.execute("kill -0 "..tostring(pid).." 2>/dev/null")
- if (alive==true or alive==0) and not process_owned(pid,self.uid) then return nil,"worker PID is owned by another UID" end
+ if (alive==true or alive==0) and not process_owned(pid,self.uid) then
+  local status_safe,status_err=M.inspect_file(status,self.uid,true); if not status_safe then if fifo then os.remove(fifo) end; return nil,"unsafe worker status: "..tostring(status_err) end
+  local status_text=u.read(status); local finished=status_text and status_text:match("^(%d+)$")~=nil
+  local still_alive=os.execute("kill -0 "..tostring(pid).." 2>/dev/null")
+  if not finished and (still_alive==true or still_alive==0) then if fifo then os.remove(fifo) end; return nil,"worker PID is owned by another UID" end
+ end
  for _,path in ipairs({out,errpath}) do
   local inspected,inspect_err=M.inspect_file(path,self.uid); if not inspected then
-   os.execute("kill -TERM -"..tostring(pid).." 2>/dev/null")
+   os.execute("kill -TERM -"..tostring(pid).." 2>/dev/null"); if fifo then os.remove(fifo) end
    return nil,"unsafe worker output: "..tostring(inspect_err)
+  end
+ end
+ if password~=nil then
+  local writer,writer_err=io.open(fifo,"w")
+  if not writer then
+   os.execute("kill -TERM -"..tostring(pid).." 2>/dev/null"); os.remove(fifo)
+   return nil,"could not provide sudo credentials: "..tostring(writer_err)
+  end
+  local written=writer:write(password.."\n"); local closed=writer:close(); os.remove(fifo)
+  if not written or closed==nil then
+   os.execute("kill -TERM -"..tostring(pid).." 2>/dev/null")
+   return nil,"could not provide sudo credentials"
   end
  end
  local job={id=id,pid=pid,pgid=pid,base=base,out=out,err=errpath,status=status,cancel_file=cancel,label=opts.label or "operation",started=os.time(),cleaned=false,max_output=output_limit(opts.max_output)}

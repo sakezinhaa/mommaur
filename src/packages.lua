@@ -1,7 +1,7 @@
 local u=require("util"); local M={}
 function M.installed() local s,e=u.run("pacman -Qq"); if not s then return nil,e end; local t={}; for _,n in ipairs(u.lines(s)) do if n~="" then t[#t+1]={Name=n,Version="",Description="installed package"} end end; return t end
 function M.is_installed(name) local s=u.run("pacman -Q "..u.quote(name)); return s~=nil end
-function M.valid_name(n) return type(n)=="string" and n:match("^[%w@._+%-]+$")~=nil end
+function M.valid_name(n) return type(n)=="string" and n~="." and n~=".." and n:match("^[%w@._+%-]+$")~=nil end
 function M.install(name)
  if not M.valid_name(name) then return nil,"invalid package name" end
  local home=u.data_dir().."/mommaur/build"; u.mkdir(home)

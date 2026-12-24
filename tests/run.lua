@@ -25,7 +25,7 @@ local effect=Animation.new(60,{now=0,step_size=.01}); local elapsed=0; effect:ad
 
 local aur=require("aur"); local fixture='{"version":5,"type":"search","resultcount":1,"results":[{"ID":123456,"Name":"ani-cli","PackageBaseID":123456,"PackageBase":"ani-cli","Version":"4.0.0-1","Description":"Simple script to browse and watch anime","URL":"https://example.invalid","NumVotes":42,"Popularity":1.2,"OutOfDate":null,"Maintainer":"mom","FirstSubmitted":1700000000,"LastModified":1710000000,"URLPath":"/cgit/aur.git/snapshot/ani-cli.tar.gz","Depends":["curl"],"MakeDepends":[],"License":["MIT"]}]}'; local data,e=aur.decode(fixture); assert(data,e); eq(data.results[1].Name,"ani-cli"); local filtered=aur.filter(data.results,"Anime"); eq(#filtered,1,"anime filter"); eq(#aur.filter(data.results,"Streaming"),0,"streaming filter")
 assert(not aur.decode("not json"))
-local packages=require("packages"); assert(packages.valid_name("foo-bar+git")); assert(not packages.valid_name("x;rm -rf /"))
+local packages=require("packages"); assert(packages.valid_name("foo-bar+git")); assert(not packages.valid_name("x;rm -rf /")); assert(not packages.valid_name(".")); assert(not packages.valid_name(".."))
 local history=require("history"); local old=os.getenv("XDG_DATA_HOME"); local temp=os.tmpname(); os.remove(temp); os.execute("mkdir -p "..string.format("%q",temp)); os.setenv=nil
 -- History persistence is covered by append/read against isolated XDG data in integration environments.
 local input=require("input"); eq(input.decode("\17"),"QUIT"); eq(input.decode("w"),"w");
