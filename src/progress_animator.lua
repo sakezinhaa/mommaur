@@ -1,7 +1,7 @@
 local Easing=require("easing")
 local M={}; M.__index=M
 local function clamp(v) return math.max(0,math.min(100,v)) end
-function M.new() return setmetatable({known=false,value=nil,target=nil,from=0,started=nil,duration=.35},M) end
+function M.new() return setmetatable({known=false,value=nil,target=nil,from=0,started=nil,duration=.1},M) end
 function M:reset() self.known=false; self.value=nil; self.target=nil; self.from=0; self.started=nil end
 function M:update(key,known,target,now,reset,reduced)
  if not known or target==nil then self.key=key; self.known=false; self.value=nil; self.target=nil; self.started=nil; return nil end
@@ -15,7 +15,7 @@ function M:update(key,known,target,now,reset,reduced)
  end
  if reduced then self.value=target; self.started=nil; return target end
  if self.started then
-  local t=Easing.smoothstep((now-self.started)/self.duration)
+  local t=Easing.linear((now-self.started)/self.duration)
   self.value=self.from+(self.target-self.from)*t
   if t>=1 then self.value=target; self.started=nil end
  end

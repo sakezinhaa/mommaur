@@ -54,6 +54,13 @@ app:poll(); assert(app.activejob.progress_current==0 and app.activejob.progress_
 app:poll(); assert(app.activejob.progress_current==1 and app.activejob.progress_total==2,"the second pacman event must advance the visible percentage")
 app:poll(); assert(app.activejob.progress_current==2 and not app.activejob.progress_active,"post-transaction hooks must complete the real transaction")
 app.jobs.poll=real_poll; app.activejob=nil
+local prepare_poll,prepare_cleanup=app.jobs.poll,app.jobs.cleanup
+app.jobs.poll=function() return {running=false,code=0,stdout="pkgname=demo",stderr=""} end; app.jobs.cleanup=function() return true end
+app.activejob={id=2,action="prepare",name="demo",progress_total=100,progress_current=100}; app:poll()
+assert(app.completed_operation and app.completed_operation.state=="COMPLETE" and app.completed_operation.current==app.completed_operation.total,"a real download must remain at full progress")
+assert(app.review and app.confirm and app.confirm.action=="install","the PKGBUILD review must remain queued after the download")
+assert(app:action("x")); assert(not app.completed_operation and app.confirm,"dismissing download completion must preserve the review confirmation")
+app.jobs.poll,app.jobs.cleanup=prepare_poll,prepare_cleanup; app.activejob=nil; app.completed_operation=nil; app.review=nil; app.confirm=nil
 local build=assert(installer.command("build","safe-name",nil,true)); assert(build:find("makepkg",1,true) and build:find("--nodeps",1,true) and not build:find("sudo",1,true)); assert(os.execute("sh -n -c "..require("util").quote(build)))
 local package=assert(installer.command("install-package","safe-name",nil,true)); assert(package:find("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U",1,true) and not package:find("sudo -n",1,true) and not package:find("sudo makepkg",1,true)); assert(os.execute("sh -n -c "..require("util").quote(package)))
 local remove=assert(installer.command("remove-many","one,two")); assert(remove:find("pacman -Rns",1,true) and remove:find("'one'",1,true))

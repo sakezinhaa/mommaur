@@ -72,7 +72,7 @@ function App:poll()
   end
  end
  if self.activejob then
-  if self.activejob.total_path and u.monotonic()-(self.activejob.progress_checked or 0)>=.12 then
+  if self.activejob.total_path and u.monotonic()-(self.activejob.progress_checked or 0)>=.05 then
    self.activejob.progress_checked=u.monotonic()
    local total=tonumber(u.read(self.activejob.total_path) or "")
    local bytes=tonumber(u.trim(u.run("stat -c %s -- "..u.quote(self.activejob.archive_path)) or "")) or 0
@@ -96,6 +96,9 @@ function App:poll()
     local ok,msg=installer.finish(completed.action,completed.name,result)
     if completed.action=="prepare" and ok then
      self.review={name=completed.name,text=result.stdout}; self.review_scroll=1; self.confirm={action="install",name=completed.name}; self.notice=tr(C.language,"review_hint")
+     local download_total=tonumber(completed.progress_total)
+     if not download_total or download_total<=0 then download_total=1 end
+     self.completed_operation={state="COMPLETE",name=completed.name,known=true,current=download_total,total=download_total}
     else self.notice=(ok and tr(C.language,"done") or tr(C.language,"error")).." "..tostring(msg):sub(1,180); if not C.reduce_motion then self.particles:burst(.5,.45,14,ok and "success" or "error") end; self.review=nil
      local completed_total=tonumber(completed.progress_total)
      if ok and (not completed_total or completed_total<=0) then completed_total=1 end
@@ -250,7 +253,7 @@ end
 function App:run()
  if os.execute("test \"$(id -u)\" = 0") == true then io.stderr:write(tr(C.language,"root").."\n") end
  local t=termmod.new(); local ok,e=t:enter(); if not ok then io.stderr:write("MOMMAUR needs an interactive terminal: "..tostring(e).."\n"); return end; self.terminal=t
- local success,err=xpcall(function() self:loadtab(); local alive=true; while alive do local before=u.monotonic(); if not C.reduce_motion then self.anim:update(before); self.particles:update(self.anim.dt) end; if not self.last_poll or before-self.last_poll>=0.1 then self.last_poll=before; self:poll() end; self:render(); local key,meta=t:read(); if key then alive=self:action(key,meta) end; local wait=1/(self.anim.fps or 30)-(u.monotonic()-before); if wait>0 then os.execute("sleep "..string.format("%.4f",wait)) end end end,debug.traceback)
+ local success,err=xpcall(function() self:loadtab(); local alive=true; while alive do local before=u.monotonic(); if not C.reduce_motion then self.anim:update(before); self.particles:update(self.anim.dt) end; local poll_interval=self.activejob and .05 or .1; if not self.last_poll or before-self.last_poll>=poll_interval then self.last_poll=before; self:poll() end; self:render(); local key,meta=t:read(); if key then alive=self:action(key,meta) end; local wait=1/(self.anim.fps or 30)-(u.monotonic()-before); if wait>0 then os.execute("sleep "..string.format("%.4f",wait)) end end end,debug.traceback)
  self.sudo_prompt=nil; self.install_phase=nil; self.jobs:shutdown(); t:leave(); if not success then io.stderr:write("\nMOMMAUR error: "..tostring(err).."\n") end
 end
 return App
