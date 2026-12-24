@@ -16,6 +16,11 @@ jobs:
       - uses: leafo/gh-actions-lua@v10
         with:
           luaVersion: '5.4'
+      - name: Provide makepkg config for isolated integration tests
+        run: |
+          if [ ! -f /etc/makepkg.conf ]; then
+            sudo install -m 644 /dev/null /etc/makepkg.conf
+          fi
       - run: make verify
       - run: ./scripts/package.sh dist
       - uses: actions/upload-artifact@v4

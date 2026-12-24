@@ -32,4 +32,17 @@ local victim=(os.getenv("TMPDIR") or "/tmp").."/mommaur-job-victim-"..tostring(o
 local orphan,opid=assert(j:start("sleep 10 & wait")); os.execute("kill -KILL "..opid.." 2>/dev/null"); local recovered=wait(orphan,3); assert(not recovered.running and recovered.unexpected,"orphaned process group was not recovered"); clean(orphan)
 local large=assert(j:start("head -c 300000 /dev/zero | tr '\\000' x")); local tail=wait(large,3); assert(tail.code==0 and tail.stdout:find("earlier output trimmed",1,true) and #tail.stdout<270000,"job output must be bounded"); clean(large)
 local large_allowed=assert(j:start("head -c 300000 /dev/zero | tr '\\000' x",{max_output=400000})); local allowed=wait(large_allowed,3); assert(allowed.code==0 and #allowed.stdout==300000 and not allowed.stdout:find("earlier output trimmed",1,true),"trusted jobs may request a larger bounded output"); clean(large_allowed)
+-- Simulate the status file becoming visible just after the worker PID dies.
+-- The supervisor must re-read it instead of reporting a false worker crash.
+local raced=assert(j:start("exit 0")); local raced_job=j.jobs[raced]; local race_deadline=os.time()+3
+repeat
+ local alive=os.execute("kill -0 "..tostring(raced_job.pid).." 2>/dev/null"); local status=require("util").read(raced_job.status)
+ if (not alive or alive==false) and status then break end
+ os.execute("sleep 0.01")
+until os.time()>race_deadline
+assert(require("util").read(raced_job.status),"worker status did not appear")
+local util=require("util"); local original_read=util.read; local first_status_read=true
+util.read=function(path) if path==raced_job.status and first_status_read then first_status_read=false; return nil end; return original_read(path) end
+local raced_result=j:poll(raced); util.read=original_read
+assert(raced_result and not raced_result.running and raced_result.code==0 and not raced_result.unexpected,"delayed worker status must be recovered"); clean(raced)
 print("Background job tests passed")

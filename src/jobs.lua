@@ -155,6 +155,13 @@ local function status_result(j,id,s)
  return {running=false,id=id,pid=j.pid,code=code,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output),label=j.label}
 end
 local function exited_result(j,id)
+ -- The worker writes status immediately before exiting.  A poll can observe
+ -- the dead PID just before that small write becomes visible; wait briefly
+ -- for the real status instead of reporting a false worker crash.
+ for attempt=1,50 do
+  local completed=status_result(j,id,u.read(j.status)); if completed then return completed end
+  if attempt<50 then os.execute("sleep 0.01") end
+ end
  return {running=false,id=id,pid=j.pid,code=128,stdout=read_log(j.out,j.max_output),stderr=read_log(j.err,j.max_output).."\nworker exited without status",label=j.label,unexpected=true}
 end
 local function check_job_files(j,uid)
