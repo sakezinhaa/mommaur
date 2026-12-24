@@ -28,6 +28,9 @@ def main() -> None:
         bindir.mkdir()
         tmpdir = root / "tmp with space"
         tmpdir.mkdir()
+        trace = []
+        def mark(label):
+            trace.append((label, [(p.name, p.is_dir()) for p in tmpdir.iterdir()]))
         log = root / "commands.log"
         first = build / "demo package's-1.pkg.tar.zst"
         second = build / "demo second-1.pkg.tar.zst"
@@ -92,12 +95,14 @@ def main() -> None:
         )
         initial_build_command = subprocess.run([LUA, "-e", initial_build_code], cwd=ROOT, env=env,
                                                check=True, capture_output=True, text=True).stdout.strip()
+        mark("generate-build")
         package_code = (
             "package.path='./src/?.lua;'..package.path; "
             "print(assert(require('installer').command('install-package','demo',nil,true)))"
         )
         package_command = subprocess.run([LUA, "-e", package_code], cwd=ROOT, env=env,
                                          check=True, capture_output=True, text=True).stdout.strip()
+        mark("generate-package")
         package_command = "mommaur_sudo() { \"$@\"; }; " + package_command
         assert package_command.count("mommaur_sudo /usr/bin/stdbuf -oL -eL pacman -U") == 1
         assert "makepkg --packagelist" in initial_build_command
@@ -108,12 +113,15 @@ def main() -> None:
         stale.write_text("old package", encoding="utf-8")
         rejected = subprocess.run(["sh", "-c", initial_build_command], env=env,
                                   capture_output=True, text=True)
+        mark("rejected-build")
         assert rejected.returncode != 0, "pre-existing package artifacts must be refused"
         stale.unlink()
         built = subprocess.run(["sh", "-c", initial_build_command], env=env,
                                capture_output=True, text=True)
+        mark("built")
         assert built.returncode == 0, (built.returncode, built.stdout, built.stderr)
         result = subprocess.run(["sh", "-c", package_command], env=env, capture_output=True, text=True)
+        mark("packaged")
         assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
         commands = log.read_text(encoding="utf-8")
         assert "sudo" not in commands
@@ -121,7 +129,7 @@ def main() -> None:
         assert str(missing) not in commands
         leftovers = list(tmpdir.iterdir())
         details = [(p.name, p.is_dir(), p.stat().st_size) for p in leftovers]
-        assert not leftovers, f"temporary makepkg config was not cleaned: {details}; tmpdir={tmpdir}; build stdout={built.stdout!r}, build stderr={built.stderr!r}, package stdout={result.stdout!r}, package stderr={result.stderr!r}, PATH={env['PATH']!r}"
+        assert not leftovers, f"temporary makepkg config was not cleaned: {details}; trace={trace}; tmpdir={tmpdir}; build stdout={built.stdout!r}, build stderr={built.stderr!r}, package stdout={result.stdout!r}, package stderr={result.stderr!r}, PATH={env['PATH']!r}"
 
         # The install receipt must not authorize out-of-tree or linked files.
         receipt = build / ".mommaur-packages"
