@@ -1,4 +1,5 @@
--- Large circular block/Braille progress instrument. Percentages come only from real byte counts.
+-- Large circular block/Braille progress instrument. Percentages use real measurements
+-- and are interpolated between them; unknown totals remain indeterminate.
 local CircularProgress={}; CircularProgress.__index=CircularProgress
 local BlockRenderer=require("block_renderer"); local Braille=require("braille")
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -6,7 +7,8 @@ local function percent_text(value) value=tonumber(value) or 0; return string.for
 function CircularProgress.new(theme) return setmetatable({theme=theme,blocks=BlockRenderer.new(theme)},CircularProgress) end
 function CircularProgress.draw(self,canvas,cx,cy,rx,state)
  state=state or {}; local T=self.theme; local known=state.known==true; local total=tonumber(state.total) or 0; local current=tonumber(state.current) or 0
- local value=known and total>0 and (current/total*100) or 0; value=clamp(value,0,100); local progress=known and (total>0 and value/100 or 0) or 0
+ local measured=known and total>0 and (current/total*100) or 0
+ local value=state.value~=nil and clamp(tonumber(state.value) or measured,0,100) or clamp(measured,0,100); local progress=known and value/100 or 0
  local entrance=state.reduced and 1 or (state.entrance or 1); rx=math.max(3,rx*(0.82+0.18*clamp(entrance,0,1))); local ry=math.max(3,math.floor(rx*0.48)); local t=state.time or 0; local status=state.status or "running"; local unicode=T.unicode
  local bg=state.background
  -- Sparse Braille points make a fine orbit without competing with the block ring.

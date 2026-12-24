@@ -1,7 +1,7 @@
 -- Integrated Lavender Dream renderer. All effects are composed into the real cell canvas.
 local Renderer={}; Renderer.__index=Renderer
 local Theme=require("theme"); local Canvas=require("canvas"); local Atmosphere=require("atmosphere")
-local CircularProgress=require("circular_progress"); local Spring=require("springs"); local Trails=require("motion_trails")
+local CircularProgress=require("circular_progress"); local ProgressAnimator=require("progress_animator"); local Spring=require("springs"); local Trails=require("motion_trails")
 local Easing=require("easing"); local u=require("util"); local tr=require("i18n")
 local tab_i18n={"tab_home","tab_aur","tab_anime","tab_streaming","tab_installed","tab_history","tab_cache"}
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -17,13 +17,27 @@ function Renderer.new(app,config)
  config=config or require("config"); local T=Theme.create(config)
  local r={config=config,theme=T,selection=Spring.new(app.idx or 1),tab=Spring.new(app.tab or 1),trails=Trails.new(),time=0,last=u.monotonic()}
  r.atmosphere=Atmosphere.new(80,24,T,{particles=config.particles,reduced_motion=config.reduce_motion})
- r.circular=CircularProgress.new(T); r.canvas=Canvas.new(80,24,T)
+ r.circular=CircularProgress.new(T); r.canvas=Canvas.new(80,24,T); r.progress_animator=ProgressAnimator.new(); r.progress_job=nil; r.operation_progress=nil
  return setmetatable(r,Renderer)
 end
 function Renderer:resize(w,h)
  if not self.canvas or self.canvas.w~=w or self.canvas.h~=h then
   self.canvas=Canvas.new(w,h,self.theme); self.atmosphere:set_size(w,h)
  end
+end
+function Renderer:update_operation(app)
+ local job=app.activejob or app.sudo_prompt; local completed=not job and app.completed_operation or nil
+ local known,current,total,key,reset=false,0,0,nil,false
+ if job then
+  known=tonumber(job.progress_total)~=nil and tonumber(job.progress_total)>0
+  current=tonumber(job.progress_current or job.progress_bytes) or 0; total=tonumber(job.progress_total) or 0
+  local identity=job.id or job; reset=identity~=self.progress_job; self.progress_job=identity; key="job:"..tostring(identity)
+ elseif completed then
+  known=completed.known==true; current=completed.current or 0; total=completed.total or 0; key="complete:"..tostring(completed); self.progress_job=nil
+ else self.progress_job=nil end
+ local target=known and total>0 and clamp(current/total*100,0,100) or nil
+ local value=self.progress_animator:update(key,known,target,self.time,reset,self.config.reduce_motion)
+ self.operation_progress={known=known,current=current,total=total,value=value}
 end
 function Renderer:update(dt,app)
  dt=clamp(dt or 0,0,.1); self.time=self.time+dt; local reduced=self.config.reduce_motion
@@ -34,6 +48,7 @@ function Renderer:update(dt,app)
  end
  self.atmosphere.reduced=reduced; self.atmosphere:update(dt)
  self.atmosphere:set_parallax((self.selection.value-(app.idx or 1))*.8,(self.tab.value-(app.tab or 1))*.4)
+ self:update_operation(app)
 end
 function Renderer:header(canvas,app,operation)
  local T=self.theme; local C=self.config
@@ -117,13 +132,13 @@ function Renderer:operation(canvas,app,completed)
  local detail
  if not job and state=="COMPLETE" then detail="Operation complete"
  elseif not job then detail="Operation failed"
- elseif known and job.progress_kind=="packages" then detail=string.format("Package %d/%d · %d/%d complete",job.progress_package or current,total,current,total)
+ elseif known and job.progress_kind=="packages" then detail=not job.progress_active and "Pacman transaction complete" or (job.progress_stage or "Pacman transaction · real measurements")
  elseif known then detail=string.format("%d / %d bytes",current,total)
  elseif job.action=="prepare" then detail="Content-Length unavailable · indeterminate"
  else detail="Waiting for operation output · indeterminate" end
  local detail_y=cy+math.floor(rx*.48)+2; if detail_y>h-3 then detail_y=cy+3 end
  local entrance=job and job.started_at and Easing.ease_out(clamp((u.monotonic()-job.started_at)/.45,0,1)) or 1
- self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,active=job and job.progress_active==true,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
+ self.circular:draw(canvas,cx,cy,rx,{known=known,current=current,total=total,time=self.time,status=status,label=state,detail=detail,detail_y=detail_y,entrance=entrance,value=self.operation_progress and self.operation_progress.value or nil,active=job and job.progress_active==true,reduced=self.config.reduce_motion,background=T:bg(T.colors.midnight_violet)})
  local hint
  if app.sudo_prompt then hint="Sudo password: [hidden] · Enter confirms · Esc cancels"
  elseif job then hint=job.sudo_approved and "C cancels · pacman transaction progress" or (job.action=="prepare" and "C cancels · real transferred bytes" or "C cancels · operation progress")
